@@ -1,0 +1,120 @@
+import cors from 'cors';
+import express, { Application, Request, Response } from 'express';
+import helmet from 'helmet';
+import { Server } from 'http';
+import { getConfig, getLogger } from './config';
+import { connectDatabase, disconnectDatabase } from './infrastructure/database';
+import { errorHandler, notFoundHandler, validateCorrelationHeaders } from './middleware';
+
+export function createApp(): Application {
+  const app = express();
+  const config = getConfig();
+
+  // Security and parsing middleware
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: config.CORS_ORIGIN === '*' ? '*' : config.CORS_ORIGIN.split(','),
+      credentials: true,
+    }),
+  );
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: true }));
+
+  // Global compulsory headers validation (urc, unique-reference-code, clientTimestamp)
+  app.use(validateCorrelationHeaders);
+
+  // Health check endpoint
+  app.get('/health', (_req: Request, res: Response) => {
+    res.status(200).json({ status: 'ok' });
+  });
+
+  // 404 & Error Handling
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}
+
+export const app = createApp();
+
+let serverInstance: Server | null = null;
+
+export async function startServer(): Promise<Server> {
+  const config = getConfig();
+  const logger = getLogger();
+
+  try {
+    // Connect to database
+    await connectDatabase(config.MONGODB_URI);
+
+    // Start HTTP server
+    return await new Promise<Server>((resolve, reject) => {
+      const server = app.listen(config.PORT, () => {
+        logger.info(
+          {
+            port: config.PORT,
+            env: config.NODE_ENV,
+          },
+          `🚀 Alethia backend running on port ${config.PORT}`,
+        );
+        serverInstance = server;
+        resolve(server);
+      });
+
+      server.on('error', (err) => {
+        logger.error({ err }, 'Server error');
+        reject(err);
+      });
+    });
+  } catch (error) {
+    logger.fatal({ err: error }, 'Failed to start server');
+    process.exit(1);
+  }
+}
+
+export async function stopServer(): Promise<void> {
+  const logger = getLogger();
+  logger.info('Initiating graceful shutdown...');
+
+  if (serverInstance) {
+    await new Promise<void>((resolve, reject) => {
+      serverInstance!.close((err) => {
+        if (err) {
+          logger.error({ err }, 'Error closing HTTP server');
+          return reject(err);
+        }
+        logger.info('HTTP server closed.');
+        resolve();
+      });
+    });
+    serverInstance = null;
+  }
+
+  await disconnectDatabase();
+  logger.info('Graceful shutdown completed.');
+}
+
+// Graceful shutdown event listeners
+const handleTermination = async (signal: string) => {
+  const logger = getLogger();
+  logger.info(`Received ${signal}. Shutting down gracefully...`);
+  try {
+    await stopServer();
+    process.exit(0);
+  } catch (error) {
+    logger.error({ err: error }, 'Error during graceful shutdown');
+    process.exit(1);
+  }
+};
+
+process.on('SIGTERM', () => handleTermination('SIGTERM'));
+process.on('SIGINT', () => handleTermination('SIGINT'));
+
+// Auto-start server when executed directly
+if (require.main === module) {
+  startServer().catch((err) => {
+    console.error('Fatal startup error:', err);
+    process.exit(1);
+  });
+}
