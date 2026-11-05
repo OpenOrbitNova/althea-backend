@@ -166,4 +166,161 @@ describe('ALE-BE-019: Password Login API (POST /api/v1/auth/login)', () => {
     expect(response.body.error.code).toBe('AUTHORIZATION_ERROR');
     expect(response.body.error.message).toContain('Account is suspended');
   });
+
+  it('should return generic 401 error when email does not exist (anti-enumeration)', async () => {
+    vi.spyOn(User, 'findOne').mockResolvedValue(null);
+    const auditSpy = vi.spyOn(AuditLog, 'create').mockResolvedValue(
+      {} as unknown as InstanceType<typeof AuditLog>,
+    );
+
+    const response = await request(app)
+      .post('/api/v1/auth/login')
+      .set('urc', validUrc)
+      .set('unique-reference-code', validUrc)
+      .set('clientTimestamp', validTimestamp)
+      .send({
+        email: 'nonexistent@example.com',
+        password: 'Password123!',
+      });
+
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe('AUTHENTICATION_ERROR');
+    expect(response.body.error.message).toBe('Invalid email or password');
+    expect(auditSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventType: 'LOGIN_FAILED',
+      }),
+    );
+  });
+});
+
+describe('ALE-BE-019 & Session Lifecycle: Authenticated Endpoints', () => {
+  const app = createApp();
+  const validUrc = '9c3b8e72-356a-4d40-bf50-13f56e09882d';
+  const validTimestamp = '1710532800000';
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(mongoose.connection, 'readyState', 'get').mockReturnValue(1 as unknown as 0);
+    vi.spyOn(AuditLog, 'create').mockResolvedValue({} as unknown as InstanceType<typeof AuditLog>);
+  });
+
+  describe('GET /api/v1/auth/me', () => {
+    it('should return user profile and session data when authenticated via x-session-id', async () => {
+      const mockSession = {
+        sessionId: 'ses_active123',
+        userId: '672b1234567890abcdef1234',
+        status: 'ACTIVE',
+        expiresAt: new Date(Date.now() + 86400000),
+        lastActiveAt: new Date(),
+        save: vi.fn().mockResolvedValue(true),
+      };
+      const mockUser = {
+        _id: '672b1234567890abcdef1234',
+        email: 'alice@example.com',
+        username: 'alice',
+        firstName: 'Alice',
+        lastName: 'Smith',
+        displayName: 'Alice Smith',
+        status: 'ACTIVE',
+        emailVerified: true,
+        createdAt: new Date(),
+      };
+
+      vi.spyOn(Session, 'findOne').mockResolvedValue(mockSession as unknown as InstanceType<typeof Session>);
+      vi.spyOn(User, 'findById').mockResolvedValue(mockUser as unknown as InstanceType<typeof User>);
+
+      const response = await request(app)
+        .get('/api/v1/auth/me')
+        .set('urc', validUrc)
+        .set('unique-reference-code', validUrc)
+        .set('clientTimestamp', validTimestamp)
+        .set('x-session-id', 'ses_active123');
+
+      expect(response.status).toBe(200);
+      expect(response.body.status).toBe('success');
+      expect(response.body.data.user.email).toBe('alice@example.com');
+      expect(response.body.data.user.firstName).toBe('Alice');
+      expect(response.body.data.session.sessionId).toBe('ses_active123');
+      expect(mockSession.save).toHaveBeenCalled();
+    });
+
+    it('should return 401 when no session credentials are provided', async () => {
+      const response = await request(app)
+        .get('/api/v1/auth/me')
+        .set('urc', validUrc)
+        .set('unique-reference-code', validUrc)
+        .set('clientTimestamp', validTimestamp);
+
+      expect(response.status).toBe(401);
+      expect(response.body.error.code).toBe('AUTHENTICATION_ERROR');
+    });
+
+    it('should return 401 when session does not exist or has expired', async () => {
+      vi.spyOn(Session, 'findOne').mockResolvedValue(null);
+
+      const response = await request(app)
+        .get('/api/v1/auth/me')
+        .set('urc', validUrc)
+        .set('unique-reference-code', validUrc)
+        .set('clientTimestamp', validTimestamp)
+        .set('Authorization', 'Bearer invalid_ses');
+
+      expect(response.status).toBe(401);
+      expect(response.body.error.code).toBe('AUTHENTICATION_ERROR');
+      expect(response.body.error.message).toContain('Invalid or expired session');
+    });
+  });
+
+  describe('POST /api/v1/auth/logout', () => {
+    it('should revoke session, record audit log, and clear cookie', async () => {
+      const mockSession = {
+        sessionId: 'ses_to_revoke',
+        userId: '672b1234567890abcdef1234',
+        status: 'ACTIVE',
+        expiresAt: new Date(Date.now() + 86400000),
+        lastActiveAt: new Date(),
+        save: vi.fn().mockResolvedValue(true),
+      };
+      const mockUser = {
+        _id: '672b1234567890abcdef1234',
+        email: 'alice@example.com',
+        status: 'ACTIVE',
+      };
+
+      vi.spyOn(Session, 'findOne').mockResolvedValue(mockSession as unknown as InstanceType<typeof Session>);
+      vi.spyOn(User, 'findById').mockResolvedValue(mockUser as unknown as InstanceType<typeof User>);
+      const auditSpy = vi.spyOn(AuditLog, 'create').mockResolvedValue({} as unknown as InstanceType<typeof AuditLog>);
+
+      const response = await request(app)
+        .post('/api/v1/auth/logout')
+        .set('urc', validUrc)
+        .set('unique-reference-code', validUrc)
+        .set('clientTimestamp', validTimestamp)
+        .set('x-session-id', 'ses_to_revoke');
+
+      expect(response.status).toBe(200);
+      expect(response.body.status).toBe('success');
+      expect(response.body.message).toBe('Logged out successfully');
+      expect(mockSession.save).toHaveBeenCalled();
+      expect(mockSession.status).toBe('REVOKED');
+      expect(mockSession.revokedReason).toBe('USER_LOGOUT');
+      expect(auditSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventType: 'LOGOUT',
+        }),
+      );
+    });
+
+    it('should reject logout when unauthenticated', async () => {
+      const response = await request(app)
+        .post('/api/v1/auth/logout')
+        .set('urc', validUrc)
+        .set('unique-reference-code', validUrc)
+        .set('clientTimestamp', validTimestamp);
+
+      expect(response.status).toBe(401);
+      expect(response.body.error.code).toBe('AUTHENTICATION_ERROR');
+    });
+  });
 });

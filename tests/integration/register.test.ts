@@ -22,6 +22,9 @@ describe('ALE-BE-018: User Registration API (POST /api/v1/auth/register)', () =>
     const mockCreatedUser = {
       _id: '672b1234567890abcdef1234',
       email: 'newuser@example.com',
+      firstName: 'Faizan',
+      lastName: 'Khan',
+      displayName: 'Faizan Khan',
       status: 'ACTIVE',
       emailVerified: false,
       createdAt: new Date(),
@@ -44,12 +47,18 @@ describe('ALE-BE-018: User Registration API (POST /api/v1/auth/register)', () =>
       .send({
         email: '  NewUser@Example.COM  ',
         password: 'SecurePassword123!',
+        firstName: 'Faizan',
+        lastName: 'Khan',
       });
 
     expect(response.status).toBe(201);
     expect(response.body.status).toBe('success');
     expect(response.body.data.user.email).toBe('newuser@example.com');
+    expect(response.body.data.user.firstName).toBe('Faizan');
+    expect(response.body.data.user.lastName).toBe('Khan');
     expect(response.body.data.user.emailVerified).toBe(false);
+    expect(response.body.data.user.password).toBeUndefined(); // Never return plaintext password
+    expect(response.body.data.user.passwordHash).toBeUndefined(); // Never return password hash
     expect(response.body.data.session).toBeUndefined(); // Must NOT automatically authenticate
 
     // Verify audit log creation

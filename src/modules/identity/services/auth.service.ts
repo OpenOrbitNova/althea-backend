@@ -21,7 +21,7 @@ export interface RequestContext {
 
 export class AuthService {
   /**
-   * ALE-BE-018: Register a new user
+   * ALE-BE-018: Register a new global Alethia user account
    */
   async register(input: RegisterInput, ctx: RequestContext = {}) {
     const logger = getLogger();
@@ -35,7 +35,7 @@ export class AuthService {
       throw new ValidationError('Validation failed', details);
     }
 
-    const { email, password } = parseResult.data;
+    const { email, password, firstName, lastName, username, displayName } = parseResult.data;
 
     // Check for existing user with normalized email
     const existingUser = await User.findOne({ email });
@@ -44,48 +44,81 @@ export class AuthService {
       throw new ConflictError('A user with this email address already exists');
     }
 
-    // Hash password with Argon2id
+    // Check username uniqueness if provided
+    if (username) {
+      const existingUsername = await User.findOne({ username });
+      if (existingUsername) {
+        logger.warn({ username, urc: ctx.urc }, 'Registration rejected: Username taken');
+        throw new ConflictError('This username is already taken');
+      }
+    }
+
+    // Hash password with Argon2id before database write
     const passwordHash = await hashPassword(password);
 
-    // Create user document
-    const user = await User.create({
-      email,
-      emailVerified: false,
-      status: 'ACTIVE',
-    });
+    // Compute display name if not explicitly given
+    const computedDisplayName =
+      displayName ||
+      (firstName && lastName ? `${firstName} ${lastName}` : firstName || username || undefined);
 
-    // Create password credential
-    await PasswordCredential.create({
-      userId: user._id,
-      passwordHash,
-      failedAttempts: 0,
-      passwordChangedAt: new Date(),
-    });
+    let createdUser: InstanceType<typeof User> | undefined;
+    try {
+      // Create user document
+      createdUser = await User.create({
+        email,
+        username,
+        firstName,
+        lastName,
+        displayName: computedDisplayName,
+        emailVerified: false,
+        status: 'ACTIVE',
+      });
+
+      // Create password credential linked to user
+      await PasswordCredential.create({
+        userId: createdUser._id,
+        passwordHash,
+        failedAttempts: 0,
+        passwordChangedAt: new Date(),
+      });
+    } catch (creationError) {
+      // Ensure consistent state: if credential creation fails, clean up created user
+      if (createdUser?._id) {
+        await User.deleteOne({ _id: createdUser._id }).catch((cleanupErr) => {
+          logger.error({ cleanupErr, userId: createdUser?._id }, 'Failed to clean up orphan user');
+        });
+      }
+      throw creationError;
+    }
 
     // Record audit event
     await recordAuditEvent({
       eventType: 'USER_REGISTERED',
-      userId: user._id,
+      userId: createdUser._id,
       urc: ctx.urc,
       ipAddress: ctx.ipAddress,
       userAgent: ctx.userAgent,
-      metadata: { email: user.email },
+      metadata: { email: createdUser.email },
       status: 'SUCCESS',
     });
 
     logger.info(
-      { userId: user._id, email: user.email, urc: ctx.urc },
+      { userId: createdUser._id, email: createdUser.email, urc: ctx.urc },
       'User registered successfully',
     );
 
-    // Do NOT automatically authenticate unless explicitly configured
+    // Return safe user representation - NEVER return password or passwordHash
     return {
       user: {
-        id: user._id.toString(),
-        email: user.email,
-        status: user.status,
-        emailVerified: user.emailVerified,
-        createdAt: user.createdAt,
+        id: createdUser._id.toString(),
+        email: createdUser.email,
+        username: createdUser.username,
+        firstName: createdUser.firstName,
+        lastName: createdUser.lastName,
+        displayName: createdUser.displayName,
+        status: createdUser.status,
+        emailVerified: createdUser.emailVerified,
+        createdAt: createdUser.createdAt,
       },
     };
   }
@@ -109,7 +142,7 @@ export class AuthService {
 
     const user = await User.findOne({ email });
     if (!user) {
-      logger.warn({ email, urc: ctx.urc }, 'Login failed: User not found');
+      logger.warn({ email, urc: ctx.urc }, 'Login failed: User not found (generic error returned)');
       await recordAuditEvent({
         eventType: 'LOGIN_FAILED',
         urc: ctx.urc,
@@ -118,6 +151,7 @@ export class AuthService {
         metadata: { email, reason: 'USER_NOT_FOUND' },
         status: 'FAILURE',
       });
+      // Generic error to avoid email enumeration
       throw new AuthenticationError('Invalid email or password');
     }
 
@@ -136,7 +170,14 @@ export class AuthService {
         metadata: { reason: `ACCOUNT_${user.status}` },
         status: 'FAILURE',
       });
-      throw new AuthorizationError(`Account is ${user.status.toLowerCase()}`);
+
+      if (user.status === 'SUSPENDED') {
+        throw new AuthorizationError('Account is suspended');
+      } else if (user.status === 'DEACTIVATED') {
+        throw new AuthorizationError('Account is deactivated');
+      } else {
+        throw new AuthorizationError('Account is not active');
+      }
     }
 
     // Retrieve password credentials
@@ -235,7 +276,7 @@ export class AuthService {
     // Successful login: reset failed attempts
     await credential.resetFailedAttempts();
 
-    // Create session (7 days validity)
+    // Create canonical Alethia Session (7 days validity)
     const sessionId = `ses_${uuidv4().replace(/-/g, '')}`;
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
@@ -275,12 +316,42 @@ export class AuthService {
         id: user._id.toString(),
         email: user.email,
         username: user.username,
+        firstName: user.firstName,
+        lastName: user.lastName,
         displayName: user.displayName,
         status: user.status,
       },
     };
   }
+
+  /**
+   * Log out from current authenticated session
+   */
+  async logout(sessionId: string, userId?: string, ctx: RequestContext = {}) {
+    const logger = getLogger();
+    const session = await Session.findOne({ sessionId, status: 'ACTIVE' });
+
+    if (session) {
+      session.status = 'REVOKED';
+      session.revokedAt = new Date();
+      session.revokedReason = 'USER_LOGOUT';
+      await session.save();
+
+      await recordAuditEvent({
+        eventType: 'LOGOUT',
+        userId: session.userId,
+        urc: ctx.urc,
+        ipAddress: ctx.ipAddress,
+        userAgent: ctx.userAgent,
+        metadata: { sessionId },
+        status: 'SUCCESS',
+      });
+
+      logger.info({ sessionId, userId: session.userId, urc: ctx.urc }, 'Session revoked on logout');
+    }
+
+    return { success: true };
+  }
 }
 
 export const authService = new AuthService();
-

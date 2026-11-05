@@ -193,6 +193,66 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/v1/auth/me': {
+      get: {
+        summary: 'Get current authenticated user profile and session',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        responses: {
+          '200': {
+            description: 'Authenticated user profile',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        user: { type: 'object' },
+                        session: { type: 'object' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+        },
+      },
+    },
+    '/api/v1/auth/logout': {
+      post: {
+        summary: 'Revoke active user session and clear session cookie',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        responses: {
+          '200': {
+            description: 'Logged out successfully',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    message: { type: 'string', example: 'Logged out successfully' },
+                  },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+        },
+      },
+    },
   },
   components: {
     parameters: {

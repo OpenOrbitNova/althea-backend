@@ -16,6 +16,17 @@ export const registerSchema = z.object({
     .toLowerCase()
     .email('Invalid email address'),
   password: passwordSchema,
+  firstName: z.string().trim().max(100).optional(),
+  lastName: z.string().trim().max(100).optional(),
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(3, 'Username must be at least 3 characters')
+    .max(50, 'Username cannot exceed 50 characters')
+    .regex(/^[a-z0-9_-]+$/, 'Username can only contain lowercase letters, numbers, underscores, and dashes')
+    .optional(),
+  displayName: z.string().trim().max(100).optional(),
 });
 
 export const loginSchema = z.object({
