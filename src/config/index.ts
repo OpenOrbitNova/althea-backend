@@ -36,24 +36,40 @@ const environmentSchema = z
           .filter(Boolean);
       }),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+    MONGODB_MAX_POOL_SIZE: z.coerce.number().int().min(1).default(50),
+    MONGODB_MIN_POOL_SIZE: z.coerce.number().int().min(0).default(5),
+    MONGODB_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(1000).default(10000),
+    MONGODB_SERVER_SELECTION_TIMEOUT_MS: z.coerce.number().int().min(1000).default(5000),
+    MONGODB_MAX_RETRIES: z.coerce.number().int().min(0).default(5),
+    MONGODB_RETRY_INTERVAL_MS: z.coerce.number().int().min(100).default(1000),
+    MONGODB_AUTO_INDEX: z.coerce.boolean().optional(),
   })
   .transform((raw) => {
     const appEnv = raw.APP_ENV ?? raw.NODE_ENV ?? 'development';
     const origins =
       raw.CORS_ORIGINS && raw.CORS_ORIGINS.length > 0 ? raw.CORS_ORIGINS : [raw.FRONTEND_URL];
+    const isProd = appEnv === 'production';
+    const autoIndex = raw.MONGODB_AUTO_INDEX ?? !isProd;
 
     return {
       APP_ENV: appEnv,
       NODE_ENV: appEnv,
       PORT: raw.PORT,
       MONGODB_URI: raw.MONGODB_URI,
+      MONGODB_MAX_POOL_SIZE: raw.MONGODB_MAX_POOL_SIZE,
+      MONGODB_MIN_POOL_SIZE: raw.MONGODB_MIN_POOL_SIZE,
+      MONGODB_CONNECT_TIMEOUT_MS: raw.MONGODB_CONNECT_TIMEOUT_MS,
+      MONGODB_SERVER_SELECTION_TIMEOUT_MS: raw.MONGODB_SERVER_SELECTION_TIMEOUT_MS,
+      MONGODB_MAX_RETRIES: raw.MONGODB_MAX_RETRIES,
+      MONGODB_RETRY_INTERVAL_MS: raw.MONGODB_RETRY_INTERVAL_MS,
+      MONGODB_AUTO_INDEX: autoIndex,
       JWT_KEY_ID: raw.JWT_KEY_ID,
       ENCRYPTION_KEY: raw.ENCRYPTION_KEY,
       FRONTEND_URL: raw.FRONTEND_URL,
       AUTH_BASE_URL: raw.AUTH_BASE_URL,
       CORS_ORIGINS: origins,
       LOG_LEVEL: raw.LOG_LEVEL,
-      isProduction: appEnv === 'production',
+      isProduction: isProd,
       isDevelopment: appEnv === 'development',
       isTest: appEnv === 'test',
     };

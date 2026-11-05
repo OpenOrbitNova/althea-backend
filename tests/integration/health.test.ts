@@ -43,4 +43,16 @@ describe('GET /health', () => {
       "Header 'unique-reference-code' must match header 'urc'",
     );
   });
+
+  it('should return detailed health status including database state when requested', async () => {
+    const response = await request(app)
+      .get('/health?detailed=true')
+      .set('urc', validUrc)
+      .set('unique-reference-code', validUrc)
+      .set('clientTimestamp', validTimestamp);
+
+    expect([200, 503]).toContain(response.status);
+    expect(response.body.database).toBeDefined();
+    expect(response.body.database.readyState).toBeDefined();
+  });
 });

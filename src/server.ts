@@ -3,7 +3,11 @@ import express, { Application, Request, Response } from 'express';
 import helmet from 'helmet';
 import { Server } from 'http';
 import { getConfig, getLogger } from './config';
-import { connectDatabase, disconnectDatabase } from './infrastructure/database';
+import {
+  checkDatabaseHealth,
+  connectDatabase,
+  disconnectDatabase,
+} from './infrastructure/database';
 import {
   errorHandler,
   notFoundHandler,
@@ -33,7 +37,15 @@ export function createApp(): Application {
   app.use(requestLogger);
 
   // Health check endpoint
-  app.get('/health', (_req: Request, res: Response) => {
+  app.get('/health', async (req: Request, res: Response) => {
+    if (req.query.detailed === 'true') {
+      const dbHealth = await checkDatabaseHealth();
+      return res.status(dbHealth.status === 'healthy' ? 200 : 503).json({
+        status: dbHealth.status === 'healthy' ? 'ok' : 'degraded',
+        database: dbHealth,
+      });
+    }
+
     res.status(200).json({ status: 'ok' });
   });
 
