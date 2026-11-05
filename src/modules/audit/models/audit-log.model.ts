@@ -1,0 +1,132 @@
+import { Schema, model, Document, Types } from 'mongoose';
+import { sanitizeLogData } from '../../../config/logger';
+
+export type AuditEventType =
+  | 'LOGIN_SUCCESS'
+  | 'LOGIN_FAILED'
+  | 'LOGOUT'
+  | 'SESSION_CREATED'
+  | 'SESSION_REVOKED'
+  | 'TOKEN_ISSUED'
+  | 'TOKEN_REFRESHED'
+  | 'TOKEN_REVOKED'
+  | 'ORGANIZATION_CREATED'
+  | 'APPLICATION_CREATED'
+  | 'APPLICATION_UPDATED'
+  | 'PASSWORD_CHANGED'
+  | 'OAUTH_LOGIN';
+
+export type AuditEventStatus = 'SUCCESS' | 'FAILURE';
+
+export interface IAuditLog {
+  _id: Types.ObjectId;
+  eventId: string;
+  eventType: AuditEventType;
+  userId?: Types.ObjectId;
+  organizationId?: Types.ObjectId;
+  applicationId?: Types.ObjectId;
+  urc?: string;
+  ipAddress?: string;
+  userAgent?: string;
+  metadata?: Record<string, unknown>;
+  status: AuditEventStatus;
+  createdAt: Date;
+}
+
+export type AuditLogDocument = IAuditLog & Document<Types.ObjectId>;
+
+const auditLogSchema = new Schema<AuditLogDocument>(
+  {
+    eventId: {
+      type: String,
+      required: [true, 'Event ID is required'],
+      unique: true,
+      index: true,
+      trim: true,
+    },
+    eventType: {
+      type: String,
+      enum: [
+        'LOGIN_SUCCESS',
+        'LOGIN_FAILED',
+        'LOGOUT',
+        'SESSION_CREATED',
+        'SESSION_REVOKED',
+        'TOKEN_ISSUED',
+        'TOKEN_REFRESHED',
+        'TOKEN_REVOKED',
+        'ORGANIZATION_CREATED',
+        'APPLICATION_CREATED',
+        'APPLICATION_UPDATED',
+        'PASSWORD_CHANGED',
+        'OAUTH_LOGIN',
+      ],
+      required: true,
+      index: true,
+    },
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      index: true,
+    },
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Organization',
+      index: true,
+    },
+    applicationId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Application',
+      index: true,
+    },
+    urc: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+    ipAddress: {
+      type: String,
+      trim: true,
+    },
+    userAgent: {
+      type: String,
+      trim: true,
+    },
+    metadata: {
+      type: Schema.Types.Mixed,
+      default: {},
+    },
+    status: {
+      type: String,
+      enum: ['SUCCESS', 'FAILURE'],
+      default: 'SUCCESS',
+      required: true,
+    },
+    createdAt: {
+      type: Date,
+      default: Date.now,
+      required: true,
+      index: true,
+    },
+  },
+  {
+    timestamps: { createdAt: true, updatedAt: false },
+    collection: 'audit_logs',
+  },
+);
+
+// Pre-save hook to ensure sensitive data is never persisted in audit log metadata
+auditLogSchema.pre('save', function (next) {
+  if (this.metadata) {
+    this.metadata = sanitizeLogData(this.metadata);
+  }
+  next();
+});
+
+// Compound indexes for time-series and filtered audit queries
+auditLogSchema.index({ eventType: 1, createdAt: -1 });
+auditLogSchema.index({ userId: 1, createdAt: -1 });
+auditLogSchema.index({ organizationId: 1, createdAt: -1 });
+auditLogSchema.index({ applicationId: 1, createdAt: -1 });
+
+export const AuditLog = model<AuditLogDocument>('AuditLog', auditLogSchema);

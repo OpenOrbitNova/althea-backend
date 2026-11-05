@@ -44,32 +44,50 @@ const SENSITIVE_KEY_REGEX =
   /^(password|newpassword|currentpassword|confirmpassword|token|accesstoken|refreshtoken|idtoken|clientsecret|client_secret|providersecret|provider_secret|authorizationcode|authcode|secret|code)$/i;
 
 /**
- * Deeply censors sensitive keys in log objects.
+ * Deeply censors sensitive keys in log objects with circular reference protection.
  */
-export function sanitizeLogData<T>(data: T): T {
+export function sanitizeLogData<T>(
+  data: T,
+  seen: WeakSet<object> = new WeakSet(),
+  depth: number = 0,
+): T {
   if (data === null || data === undefined) {
     return data;
   }
 
-  if (typeof data === 'string' || typeof data === 'number' || typeof data === 'boolean') {
+  if (
+    typeof data === 'string' ||
+    typeof data === 'number' ||
+    typeof data === 'boolean' ||
+    typeof data === 'function'
+  ) {
     return data;
-  }
-
-  if (Array.isArray(data)) {
-    return data.map((item) => sanitizeLogData(item)) as unknown as T;
   }
 
   if (data instanceof Error) {
     return data;
   }
 
+  if (depth > 6) {
+    return data;
+  }
+
   if (typeof data === 'object') {
+    if (seen.has(data as object)) {
+      return '[Circular]' as unknown as T;
+    }
+    seen.add(data as object);
+
+    if (Array.isArray(data)) {
+      return data.map((item) => sanitizeLogData(item, seen, depth + 1)) as unknown as T;
+    }
+
     const sanitized: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(data)) {
       if (SENSITIVE_KEY_REGEX.test(key)) {
         sanitized[key] = '[REDACTED]';
       } else if (typeof value === 'object' && value !== null) {
-        sanitized[key] = sanitizeLogData(value);
+        sanitized[key] = sanitizeLogData(value, seen, depth + 1);
       } else {
         sanitized[key] = value;
       }

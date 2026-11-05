@@ -128,15 +128,13 @@ describe('ALE-BE-005: MongoDB Infrastructure', () => {
   describe('Index Synchronization', () => {
     it('should synchronize indexes across registered models', async () => {
       const mockSyncIndexes = vi.fn().mockResolvedValue({});
-      (mongoose.models as Record<string, unknown>)['TestModel'] = {
+      const testModel = {
         modelName: 'TestModel',
         syncIndexes: mockSyncIndexes,
       };
 
-      await syncAllIndexes();
+      await syncAllIndexes([testModel]);
       expect(mockSyncIndexes).toHaveBeenCalledTimes(1);
-
-      delete (mongoose.models as Record<string, unknown>)['TestModel'];
     });
   });
 });

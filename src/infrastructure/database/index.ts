@@ -206,9 +206,16 @@ export async function checkDatabaseHealth(): Promise<DatabaseHealthResult> {
   }
 }
 
-export async function syncAllIndexes(): Promise<void> {
+export async function syncAllIndexes(
+  customModels?: Array<{ modelName: string; syncIndexes: () => Promise<unknown> }>,
+): Promise<void> {
   const logger = getLogger();
-  const models = Object.values(mongoose.models);
+  const models =
+    customModels ??
+    (Object.values(mongoose.models) as unknown as Array<{
+      modelName: string;
+      syncIndexes: () => Promise<unknown>;
+    }>);
 
   logger.info(`Synchronizing database indexes for ${models.length} registered models...`);
 
@@ -218,7 +225,7 @@ export async function syncAllIndexes(): Promise<void> {
       logger.info(`Synced indexes for model: ${model.modelName}`);
     } catch (err) {
       logger.error(
-        { err, model: model.modelName },
+        { err, modelName: model.modelName },
         `Failed to sync indexes for model: ${model.modelName}`,
       );
       throw err;
@@ -228,4 +235,5 @@ export async function syncAllIndexes(): Promise<void> {
   logger.info('All database indexes synchronized successfully.');
 }
 
+export * from './models';
 export { mongoose };
