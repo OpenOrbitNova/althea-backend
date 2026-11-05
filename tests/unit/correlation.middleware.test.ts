@@ -48,13 +48,15 @@ describe('Correlation Headers Middleware', () => {
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({
-        error: 'BAD_REQUEST',
-        message: 'Compulsory headers validation failed',
-        details: expect.arrayContaining([
-          "Missing compulsory header 'urc'",
-          "Missing compulsory header 'unique-reference-code'",
-          "Missing compulsory header 'clientTimestamp'",
-        ]),
+        error: expect.objectContaining({
+          code: 'INVALID_REQUEST',
+          message: 'Compulsory headers validation failed',
+          details: expect.arrayContaining([
+            "Missing compulsory header 'urc'",
+            "Missing compulsory header 'unique-reference-code'",
+            "Missing compulsory header 'clientTimestamp'",
+          ]),
+        }),
       }),
     );
   });
@@ -72,10 +74,12 @@ describe('Correlation Headers Middleware', () => {
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({
-        details: expect.arrayContaining([
-          "Header 'urc' must be a valid UUID-v4",
-          "Header 'unique-reference-code' must be a valid UUID-v4",
-        ]),
+        error: expect.objectContaining({
+          details: expect.arrayContaining([
+            "Header 'urc' must be a valid UUID-v4",
+            "Header 'unique-reference-code' must be a valid UUID-v4",
+          ]),
+        }),
       }),
     );
   });
@@ -94,7 +98,11 @@ describe('Correlation Headers Middleware', () => {
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({
-        details: expect.arrayContaining(["Header 'unique-reference-code' must match header 'urc'"]),
+        error: expect.objectContaining({
+          details: expect.arrayContaining([
+            "Header 'unique-reference-code' must match header 'urc'",
+          ]),
+        }),
       }),
     );
   });
@@ -112,9 +120,11 @@ describe('Correlation Headers Middleware', () => {
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({
-        details: expect.arrayContaining([
-          "Header 'clientTimestamp' must be a 13-digit Unix millisecond timestamp",
-        ]),
+        error: expect.objectContaining({
+          details: expect.arrayContaining([
+            "Header 'clientTimestamp' must be a 13-digit Unix millisecond timestamp",
+          ]),
+        }),
       }),
     );
   });

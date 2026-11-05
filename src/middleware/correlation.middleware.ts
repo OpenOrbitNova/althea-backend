@@ -75,9 +75,12 @@ export function validateCorrelationHeaders(req: Request, res: Response, next: Ne
 
   if (errors.length > 0) {
     res.status(400).json({
-      error: 'BAD_REQUEST',
-      message: 'Compulsory headers validation failed',
-      details: errors,
+      error: {
+        code: 'INVALID_REQUEST',
+        message: 'Compulsory headers validation failed',
+        requestId: urc || 'unknown',
+        details: errors,
+      },
     });
     return;
   }

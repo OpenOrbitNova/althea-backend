@@ -24,9 +24,10 @@ describe('GET /health', () => {
     const response = await request(app).get('/health');
 
     expect(response.status).toBe(400);
-    expect(response.body.error).toBe('BAD_REQUEST');
-    expect(response.body.message).toBe('Compulsory headers validation failed');
-    expect(response.body.details).toBeDefined();
+    expect(response.body.error.code).toBe('INVALID_REQUEST');
+    expect(response.body.error.message).toBe('Compulsory headers validation failed');
+    expect(response.body.error.details).toBeDefined();
+    expect(response.body.error.requestId).toBeDefined();
   });
 
   it('should return 400 when unique-reference-code does not match urc', async () => {
@@ -37,7 +38,8 @@ describe('GET /health', () => {
       .set('clientTimestamp', validTimestamp);
 
     expect(response.status).toBe(400);
-    expect(response.body.details).toContain(
+    expect(response.body.error.code).toBe('INVALID_REQUEST');
+    expect(response.body.error.details).toContain(
       "Header 'unique-reference-code' must match header 'urc'",
     );
   });
