@@ -19,11 +19,11 @@ Alethia is a distributed Identity and Access Management (IAM) system and OAuth 2
 
 Every incoming HTTP request must include the following 3 headers:
 
-| Header | Type | Description |
-|---|---|---|
-| `urc` | UUID-v4 | Unique reference code for distributed tracing |
-| `unique-reference-code` | UUID-v4 | Must match `urc` identically |
-| `clientTimestamp` | 13-digit integer | Unix epoch millisecond timestamp (e.g. `1710532800000`) |
+| Header                  | Type             | Description                                             |
+| ----------------------- | ---------------- | ------------------------------------------------------- |
+| `urc`                   | UUID-v4          | Unique reference code for distributed tracing           |
+| `unique-reference-code` | UUID-v4          | Must match `urc` identically                            |
+| `clientTimestamp`       | 13-digit integer | Unix epoch millisecond timestamp (e.g. `1710532800000`) |
 
 If any header is missing, malformed, or mismatched, the request is rejected with HTTP `400 Bad Request`.
 
@@ -81,11 +81,13 @@ GET /health
 ```
 
 #### Required Headers
+
 - `urc: <uuid-v4>`
 - `unique-reference-code: <same-uuid-v4>`
 - `clientTimestamp: <13-digit-timestamp>`
 
 #### Response
+
 ```json
 {
   "status": "ok"
