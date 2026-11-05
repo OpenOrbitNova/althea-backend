@@ -23,6 +23,11 @@ export interface CorrelationHeaders {
 }
 
 export function validateCorrelationHeaders(req: Request, res: Response, next: NextFunction): void {
+  // Allow browser CORS preflight OPTIONS requests without correlation headers
+  if (req.method === 'OPTIONS') {
+    return next();
+  }
+
   const errors: string[] = [];
 
   const urcHeader = req.headers['urc'];

@@ -7,3 +7,4 @@ router.post('/register', (req, res, next) => authController.register(req, res, n
 router.post('/login', (req, res, next) => authController.login(req, res, next));
 
 export { router as authRoutes };
+

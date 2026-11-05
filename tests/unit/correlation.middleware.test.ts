@@ -6,9 +6,10 @@ describe('Correlation Headers Middleware', () => {
   const validUrc = 'c3c0de68-1bf7-4950-891f-0e104f7a296b';
   const validClientTimestamp = '1710532800000';
 
-  const createMockReqRes = (headers: Record<string, string>) => {
+  const createMockReqRes = (headers: Record<string, string>, method: string = 'GET') => {
     const req = {
       headers,
+      method,
     } as unknown as Request;
 
     const res = {
@@ -21,6 +22,15 @@ describe('Correlation Headers Middleware', () => {
 
     return { req, res, next };
   };
+
+  it('should immediately bypass correlation validation for browser CORS preflight OPTIONS requests', () => {
+    const { req, res, next } = createMockReqRes({}, 'OPTIONS');
+
+    validateCorrelationHeaders(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.status).not.toHaveBeenCalled();
+  });
 
   it('should accept request when all compulsory headers are valid and matching', () => {
     const { req, res, next } = createMockReqRes({

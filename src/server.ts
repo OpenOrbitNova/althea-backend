@@ -23,13 +23,44 @@ export function createApp(): Application {
   const config = getConfig();
 
   // Security and parsing middleware
-  app.use(helmet());
   app.use(
-    cors({
-      origin: config.CORS_ORIGINS.includes('*') ? '*' : config.CORS_ORIGINS,
-      credentials: true,
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
+
+  const corsOptions: cors.CorsOptions = {
+    origin: (requestOrigin, callback) => {
+      if (!requestOrigin) {
+        return callback(null, true);
+      }
+      if (
+        config.CORS_ORIGINS.includes('*') ||
+        config.CORS_ORIGINS.includes(requestOrigin) ||
+        (!config.isProduction &&
+          /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(requestOrigin))
+      ) {
+        return callback(null, true);
+      }
+      return callback(new Error('Not allowed by CORS'));
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'urc',
+      'unique-reference-code',
+      'clienttimestamp',
+      'clientTimestamp',
+      'x-session-id',
+    ],
+    exposedHeaders: ['urc', 'unique-reference-code', 'x-session-id', 'set-cookie'],
+    optionsSuccessStatus: 204,
+  };
+
+  app.use(cors(corsOptions));
+  app.options('*', cors(corsOptions));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
