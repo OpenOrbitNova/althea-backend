@@ -1,6 +1,6 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
-export type OrganizationStatus = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
+export type OrganizationStatus = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' | 'DEACTIVATED';
 
 export interface IOrganization {
   _id: Types.ObjectId;
@@ -42,7 +42,7 @@ const organizationSchema = new Schema<OrganizationDocument>(
     },
     status: {
       type: String,
-      enum: ['ACTIVE', 'SUSPENDED', 'ARCHIVED'],
+      enum: ['ACTIVE', 'SUSPENDED', 'ARCHIVED', 'DEACTIVATED'],
       default: 'ACTIVE',
       required: true,
       index: true,

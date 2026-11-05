@@ -51,5 +51,28 @@ alethia-backend/
 2. **CORS**: Enforces origin validation.
 3. **Body Parsers**: JSON and urlencoded body decoding.
 4. **Correlation Tracing**: Validates compulsory correlation headers (`urc`, `unique-reference-code`, `clientTimestamp`).
-5. **Domain Routes**: Handlers for identity, OAuth2, OIDC, etc.
+5. **Domain Routes**: Handlers for identity, organizations, OAuth2, OIDC, etc.
 6. **Error Handling**: Catches unhandled exceptions and formats uniform error envelopes.
+
+## Organization Multi-Tenancy Architecture (Epic 4)
+
+Alethia models tenants as **Organizations**. Each organization serves as a multi-tenant isolation boundary for future applications, credentials, and member RBAC.
+
+```text
+Alethia Global User
+    │
+    ├── Personal Identity (User + PasswordCredential)
+    │
+    └── Organizations (Tenant Workspaces)
+          │
+          ├── Organization Members (Role: OWNER, ADMIN, DEVELOPER, VIEWER)
+          │
+          └── Applications (Epic 5)
+```
+
+### Key Principles:
+- **Server-Derived Ownership**: The client can never specify or override `ownerId`. Ownership is established exclusively from the authenticated session principal (`req.userId`).
+- **Atomic Creation**: Creating an organization concurrently inserts the `Organization` document and an `OrganizationMember` with `role: 'OWNER'`. Failures trigger an immediate rollback to prevent orphaned tenants.
+- **Tenant Isolation**: Every organization operation verifies user membership server-side. Users cannot retrieve, modify, or deactivate organizations they do not belong to.
+- **Audit Trail**: Tenant lifecycle events (`ORGANIZATION_CREATED`, `ORGANIZATION_UPDATED`, `ORGANIZATION_DELETED`) are audited with correlation metadata.
+

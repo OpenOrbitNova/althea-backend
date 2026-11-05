@@ -66,6 +66,8 @@ export class AuthorizationError extends AppError {
   }
 }
 
+export class ForbiddenError extends AuthorizationError {}
+
 export class NotFoundError extends AppError {
   constructor(message: string = 'Resource not found', details?: unknown) {
     super(message, 404, 'NOT_FOUND', details);
@@ -73,8 +75,18 @@ export class NotFoundError extends AppError {
 }
 
 export class ConflictError extends AppError {
-  constructor(message: string = 'Resource conflict', details?: unknown) {
-    super(message, 409, 'CONFLICT', details);
+  constructor(
+    message: string = 'Resource conflict',
+    codeOrDetails?: ErrorCode | string | unknown,
+    details?: unknown,
+  ) {
+    const isCode =
+      typeof codeOrDetails === 'string' &&
+      codeOrDetails === codeOrDetails.toUpperCase() &&
+      codeOrDetails.includes('_');
+    const code = isCode ? (codeOrDetails as string) : 'CONFLICT';
+    const actualDetails = isCode ? details : codeOrDetails;
+    super(message, 409, code, actualDetails);
   }
 }
 

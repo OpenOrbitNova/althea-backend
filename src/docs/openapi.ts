@@ -253,6 +253,130 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/v1/organizations': {
+      post: {
+        summary: 'ALE-BE-020: Create a new organization with authenticated creator as owner',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['name'],
+                properties: {
+                  name: { type: 'string', example: 'Acme Technologies' },
+                  slug: { type: 'string', example: 'acme-technologies' },
+                  description: { type: 'string', example: 'Acme development workspace' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Organization created successfully',
+          },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '409': { description: 'Organization slug conflict' },
+        },
+      },
+      get: {
+        summary: 'ALE-BE-021: List organizations accessible to the authenticated user',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        responses: {
+          '200': {
+            description: 'List of accessible organizations',
+          },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+        },
+      },
+    },
+    '/api/v1/organizations/{idOrSlug}': {
+      get: {
+        summary: 'ALE-BE-021: Retrieve single organization (enforces tenant isolation)',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'idOrSlug',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Organization ID or URL-safe slug',
+          },
+        ],
+        responses: {
+          '200': { description: 'Organization details' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Cross-tenant access forbidden' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+      patch: {
+        summary: 'ALE-BE-021: Update organization details (restricted to OWNER and ADMIN)',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'idOrSlug',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string' },
+                  description: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Organization updated successfully' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Insufficient permissions' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+      delete: {
+        summary: 'ALE-BE-021: Deactivate organization (restricted strictly to OWNER)',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'idOrSlug',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        responses: {
+          '200': { description: 'Organization deactivated successfully' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Only owner can deactivate' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
   },
   components: {
     parameters: {

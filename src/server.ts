@@ -16,6 +16,7 @@ import {
 } from './middleware';
 
 import { authRoutes } from './modules/identity';
+import { organizationRoutes } from './modules/organizations';
 import { openApiSpec } from './docs/openapi';
 
 export function createApp(): Application {
@@ -104,6 +105,7 @@ export function createApp(): Application {
 
   // Domain API Routes
   app.use('/api/v1/auth', authRoutes);
+  app.use('/api/v1/organizations', organizationRoutes);
 
   // 404 & Error Handling
   app.use(notFoundHandler);

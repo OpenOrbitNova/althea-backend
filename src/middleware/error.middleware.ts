@@ -27,12 +27,22 @@ export function errorHandler(
   const requestId = req.urc ?? 'unknown';
 
   const isAppError = err instanceof AppError;
-  const statusCode = isAppError ? err.statusCode : 500;
-  const code = isAppError ? err.code : 'INTERNAL_SERVER_ERROR';
+  const isZodError = err.name === 'ZodError' || 'issues' in err;
+
+  const statusCode = isAppError ? err.statusCode : isZodError ? 400 : 500;
+  const code = isAppError ? err.code : isZodError ? 'VALIDATION_ERROR' : 'INTERNAL_SERVER_ERROR';
+
+  let details = isAppError ? err.details : undefined;
+  if (isZodError && !details) {
+    const errorObj = err as { issues?: unknown; flatten?: () => { fieldErrors: unknown } };
+    details = errorObj.issues || errorObj.flatten?.()?.fieldErrors;
+  }
 
   // Sanitize message in production for 500 errors
   let message = err.message || 'An unexpected error occurred';
-  if (config.isProduction && statusCode === 500) {
+  if (isZodError) {
+    message = 'Validation failed';
+  } else if (config.isProduction && statusCode === 500) {
     message = 'An internal server error occurred';
   }
 
