@@ -4,7 +4,12 @@ import helmet from 'helmet';
 import { Server } from 'http';
 import { getConfig, getLogger } from './config';
 import { connectDatabase, disconnectDatabase } from './infrastructure/database';
-import { errorHandler, notFoundHandler, validateCorrelationHeaders } from './middleware';
+import {
+  errorHandler,
+  notFoundHandler,
+  requestLogger,
+  validateCorrelationHeaders,
+} from './middleware';
 
 export function createApp(): Application {
   const app = express();
@@ -23,6 +28,9 @@ export function createApp(): Application {
 
   // Global compulsory headers validation (urc, unique-reference-code, clientTimestamp)
   app.use(validateCorrelationHeaders);
+
+  // Scoped request logger with execution duration & metadata
+  app.use(requestLogger);
 
   // Health check endpoint
   app.get('/health', (_req: Request, res: Response) => {
