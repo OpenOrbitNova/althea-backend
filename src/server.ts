@@ -26,26 +26,37 @@ export function createApp(): Application {
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
+      crossOriginOpenerPolicy: false,
     }),
   );
 
   const corsOptions: cors.CorsOptions = {
     origin: (requestOrigin, callback) => {
+      // Allow requests with no origin (like curl, server-to-server, mobile apps)
       if (!requestOrigin) {
         return callback(null, true);
       }
-      if (
-        config.CORS_ORIGINS.includes('*') ||
-        config.CORS_ORIGINS.includes(requestOrigin) ||
-        (!config.isProduction &&
-          /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(requestOrigin))
-      ) {
+
+      // Always allow all origins in non-production environments
+      if (!config.isProduction) {
         return callback(null, true);
       }
-      return callback(new Error('Not allowed by CORS'));
+
+      // If wildcard configured in production, dynamically reflect origin for credentials support
+      if (config.CORS_ORIGINS.includes('*')) {
+        return callback(null, true);
+      }
+
+      // Check configured origins
+      if (config.CORS_ORIGINS.includes(requestOrigin)) {
+        return callback(null, true);
+      }
+
+      // Disallow origin gracefully
+      return callback(null, false);
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
       'Content-Type',
       'Authorization',
@@ -54,6 +65,9 @@ export function createApp(): Application {
       'clienttimestamp',
       'clientTimestamp',
       'x-session-id',
+      'Accept',
+      'Origin',
+      'X-Requested-With',
     ],
     exposedHeaders: ['urc', 'unique-reference-code', 'x-session-id', 'set-cookie'],
     optionsSuccessStatus: 204,
