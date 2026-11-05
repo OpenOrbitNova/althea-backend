@@ -104,3 +104,4 @@ refreshTokenSchema.index({ familyId: 1, status: 1 });
 refreshTokenSchema.index({ userId: 1, applicationId: 1 });
 
 export const RefreshToken = model<RefreshTokenDocument>('RefreshToken', refreshTokenSchema);
+

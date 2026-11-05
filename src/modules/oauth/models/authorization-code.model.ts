@@ -96,3 +96,4 @@ export const AuthorizationCode = model<AuthorizationCodeDocument>(
   'AuthorizationCode',
   authorizationCodeSchema,
 );
+

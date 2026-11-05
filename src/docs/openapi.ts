@@ -1,0 +1,309 @@
+export const openApiSpec = {
+  openapi: '3.1.0',
+  info: {
+    title: 'Alethia IAM & Identity Provider API',
+    version: '0.1.0',
+    description:
+      'Canonical OpenAPI specification for the Alethia Identity and Access Management platform.',
+  },
+  servers: [
+    {
+      url: 'http://localhost:5001',
+      description: 'Local development server',
+    },
+  ],
+  paths: {
+    '/health': {
+      get: {
+        summary: 'Health check endpoint',
+        description: 'Returns service health and operational status.',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        responses: {
+          '200': {
+            description: 'System healthy',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'ok' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/api/v1/auth/register': {
+      post: {
+        summary: 'Register a new user account',
+        description:
+          'Creates a new user record and Argon2id password credential without automatically authenticating.',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['email', 'password'],
+                properties: {
+                  email: {
+                    type: 'string',
+                    format: 'email',
+                    example: 'user@example.com',
+                  },
+                  password: {
+                    type: 'string',
+                    format: 'password',
+                    minLength: 8,
+                    example: 'StrongPassword123!',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'User successfully created',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    message: { type: 'string', example: 'User registered successfully' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        user: {
+                          type: 'object',
+                          properties: {
+                            id: { type: 'string' },
+                            email: { type: 'string' },
+                            status: { type: 'string' },
+                            emailVerified: { type: 'boolean' },
+                            createdAt: { type: 'string', format: 'date-time' },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/BadRequestError' },
+          '409': { $ref: '#/components/responses/ConflictError' },
+        },
+      },
+    },
+    '/api/v1/auth/login': {
+      post: {
+        summary: 'Authenticate with email and password',
+        description:
+          'Verifies Argon2id password credentials, tracks failed attempts with 15-minute lockouts, and generates a session.',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['email', 'password'],
+                properties: {
+                  email: {
+                    type: 'string',
+                    format: 'email',
+                    example: 'user@example.com',
+                  },
+                  password: {
+                    type: 'string',
+                    format: 'password',
+                    example: 'StrongPassword123!',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Login successful',
+            headers: {
+              'Set-Cookie': {
+                schema: { type: 'string' },
+                description: 'alethia_session cookie',
+              },
+              'x-session-id': {
+                schema: { type: 'string' },
+              },
+            },
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    message: { type: 'string', example: 'Login successful' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        session: {
+                          type: 'object',
+                          properties: {
+                            sessionId: { type: 'string' },
+                            expiresAt: { type: 'string', format: 'date-time' },
+                          },
+                        },
+                        user: {
+                          type: 'object',
+                          properties: {
+                            id: { type: 'string' },
+                            email: { type: 'string' },
+                            username: { type: 'string', nullable: true },
+                            displayName: { type: 'string', nullable: true },
+                            status: { type: 'string' },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/BadRequestError' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { $ref: '#/components/responses/AuthorizationError' },
+        },
+      },
+    },
+  },
+  components: {
+    parameters: {
+      urcHeader: {
+        name: 'urc',
+        in: 'header',
+        required: true,
+        schema: { type: 'string', format: 'uuid' },
+        description: 'Unique reference code (UUID-v4) for distributed request tracing',
+      },
+      uniqueReferenceCodeHeader: {
+        name: 'unique-reference-code',
+        in: 'header',
+        required: true,
+        schema: { type: 'string', format: 'uuid' },
+        description: 'Must match header urc identically',
+      },
+      clientTimestampHeader: {
+        name: 'clientTimestamp',
+        in: 'header',
+        required: true,
+        schema: { type: 'string', example: '1710532800000' },
+        description: '13-digit Unix millisecond client timestamp',
+      },
+    },
+    responses: {
+      BadRequestError: {
+        description: 'Invalid request or validation failure',
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              properties: {
+                error: {
+                  type: 'object',
+                  properties: {
+                    code: { type: 'string', example: 'VALIDATION_ERROR' },
+                    message: { type: 'string', example: 'Validation failed' },
+                    requestId: { type: 'string' },
+                    details: { type: 'array', items: { type: 'object' } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      AuthenticationError: {
+        description: 'Authentication failure or invalid credentials',
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              properties: {
+                error: {
+                  type: 'object',
+                  properties: {
+                    code: { type: 'string', example: 'AUTHENTICATION_ERROR' },
+                    message: { type: 'string', example: 'Invalid email or password' },
+                    requestId: { type: 'string' },
+                    details: { type: 'object', nullable: true },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      AuthorizationError: {
+        description: 'Authorization failure or inactive account',
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              properties: {
+                error: {
+                  type: 'object',
+                  properties: {
+                    code: { type: 'string', example: 'AUTHORIZATION_ERROR' },
+                    message: { type: 'string', example: 'Account is suspended' },
+                    requestId: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      ConflictError: {
+        description: 'Resource conflict or duplicate entity',
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              properties: {
+                error: {
+                  type: 'object',
+                  properties: {
+                    code: { type: 'string', example: 'CONFLICT' },
+                    message: {
+                      type: 'string',
+                      example: 'A user with this email address already exists',
+                    },
+                    requestId: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+};

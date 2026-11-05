@@ -77,3 +77,4 @@ const applicationSchema = new Schema<ApplicationDocument>(
 applicationSchema.index({ organizationId: 1, slug: 1 }, { unique: true });
 
 export const Application = model<ApplicationDocument>('Application', applicationSchema);
+

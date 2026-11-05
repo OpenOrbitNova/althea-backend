@@ -94,3 +94,4 @@ sessionSchema.index({ userId: 1, status: 1 });
 sessionSchema.index({ applicationId: 1, status: 1 });
 
 export const Session = model<SessionDocument>('Session', sessionSchema);
+

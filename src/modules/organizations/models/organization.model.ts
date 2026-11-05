@@ -55,3 +55,4 @@ const organizationSchema = new Schema<OrganizationDocument>(
 );
 
 export const Organization = model<OrganizationDocument>('Organization', organizationSchema);
+

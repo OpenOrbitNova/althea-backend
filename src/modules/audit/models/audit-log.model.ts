@@ -2,8 +2,10 @@ import { Schema, model, Document, Types } from 'mongoose';
 import { sanitizeLogData } from '../../../config/logger';
 
 export type AuditEventType =
+  | 'USER_REGISTERED'
   | 'LOGIN_SUCCESS'
   | 'LOGIN_FAILED'
+  | 'ACCOUNT_LOCKED'
   | 'LOGOUT'
   | 'SESSION_CREATED'
   | 'SESSION_REVOKED'
@@ -47,8 +49,10 @@ const auditLogSchema = new Schema<AuditLogDocument>(
     eventType: {
       type: String,
       enum: [
+        'USER_REGISTERED',
         'LOGIN_SUCCESS',
         'LOGIN_FAILED',
+        'ACCOUNT_LOCKED',
         'LOGOUT',
         'SESSION_CREATED',
         'SESSION_REVOKED',
@@ -130,3 +134,4 @@ auditLogSchema.index({ organizationId: 1, createdAt: -1 });
 auditLogSchema.index({ applicationId: 1, createdAt: -1 });
 
 export const AuditLog = model<AuditLogDocument>('AuditLog', auditLogSchema);
+

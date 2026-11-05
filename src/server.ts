@@ -15,6 +15,9 @@ import {
   validateCorrelationHeaders,
 } from './middleware';
 
+import { authRoutes } from './modules/identity';
+import { openApiSpec } from './docs/openapi';
+
 export function createApp(): Application {
   const app = express();
   const config = getConfig();
@@ -48,6 +51,14 @@ export function createApp(): Application {
 
     res.status(200).json({ status: 'ok' });
   });
+
+  // OpenAPI Specification endpoint
+  app.get('/api/docs/openapi.json', (_req: Request, res: Response) => {
+    res.status(200).json(openApiSpec);
+  });
+
+  // Domain API Routes
+  app.use('/api/v1/auth', authRoutes);
 
   // 404 & Error Handling
   app.use(notFoundHandler);

@@ -41,3 +41,4 @@ export const ApplicationRedirectUri = model<ApplicationRedirectUriDocument>(
   'ApplicationRedirectUri',
   redirectUriSchema,
 );
+

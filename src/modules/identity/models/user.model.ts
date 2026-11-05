@@ -80,3 +80,4 @@ userSchema.virtual('fullName').get(function (this: UserDocument) {
 });
 
 export const User = model<UserDocument>('User', userSchema);
+

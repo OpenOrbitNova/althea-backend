@@ -52,3 +52,4 @@ export const OrganizationMember = model<OrganizationMemberDocument>(
   'OrganizationMember',
   organizationMemberSchema,
 );
+
