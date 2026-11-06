@@ -64,3 +64,4 @@ export const AuthTransaction = model<AuthTransactionDocument>(
   'AuthTransaction',
   authTransactionSchema,
 );
+

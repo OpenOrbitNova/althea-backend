@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { AuthMethod } from '../models';
 import { ApplicationProviderConfiguration } from '../../providers/models';
 
@@ -51,18 +51,20 @@ export class ProviderAvailabilityService {
       return true;
     }
 
-    try {
-      const appConfig = await ApplicationProviderConfiguration.findOne({
-        applicationId,
-        provider,
-        enabled: true,
-      });
+    if (mongoose.connection.readyState === 1) {
+      try {
+        const appConfig = await ApplicationProviderConfiguration.findOne({
+          applicationId,
+          provider,
+          enabled: true,
+        });
 
-      if (appConfig && Boolean(appConfig.encryptedClientSecret)) {
-        return true;
+        if (appConfig && Boolean(appConfig.encryptedClientSecret)) {
+          return true;
+        }
+      } catch {
+        // In case database check fails, fallback to platform env
       }
-    } catch {
-      // In case database check fails, fallback to platform env
     }
 
     return this.isConfigured(provider);
@@ -71,9 +73,16 @@ export class ProviderAvailabilityService {
   /**
    * Computes the complete authentication methods state for an application.
    */
-  computeState(enabledMethods: AuthMethod[]): ApplicationAuthenticationMethodsState {
-    const isGoogleConfigured = this.isConfigured('GOOGLE');
-    const isGithubConfigured = this.isConfigured('GITHUB');
+  async computeState(
+    enabledMethods: AuthMethod[],
+    applicationId?: Types.ObjectId | string,
+  ): Promise<ApplicationAuthenticationMethodsState> {
+    const isGoogleConfigured = applicationId
+      ? await this.isConfiguredForApplication(applicationId, 'GOOGLE')
+      : this.isConfigured('GOOGLE');
+    const isGithubConfigured = applicationId
+      ? await this.isConfiguredForApplication(applicationId, 'GITHUB')
+      : this.isConfigured('GITHUB');
 
     const passwordEnabled = enabledMethods.includes('PASSWORD');
     const googleEnabled = enabledMethods.includes('GOOGLE');

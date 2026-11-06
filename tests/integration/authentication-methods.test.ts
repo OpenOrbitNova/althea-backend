@@ -7,6 +7,7 @@ import { Session } from '../../src/modules/sessions/models';
 import { OrganizationMember } from '../../src/modules/organizations/models';
 import { Application } from '../../src/modules/applications/models';
 import { AuditLog } from '../../src/modules/audit/models';
+import { ApplicationProviderConfiguration } from '../../src/modules/providers/models';
 import { providerAvailabilityService } from '../../src/modules/applications/services/provider-availability.service';
 
 describe('Epic 8: Application Authentication Methods (ALE-BE-028)', () => {
@@ -64,6 +65,7 @@ describe('Epic 8: Application Authentication Methods (ALE-BE-028)', () => {
     vi.restoreAllMocks();
     vi.spyOn(mongoose.connection, 'readyState', 'get').mockReturnValue(1 as unknown as 0);
     vi.spyOn(AuditLog, 'create').mockResolvedValue({} as unknown as InstanceType<typeof AuditLog>);
+    vi.spyOn(ApplicationProviderConfiguration, 'findOne').mockResolvedValue(null as never);
   });
 
   afterEach(() => {

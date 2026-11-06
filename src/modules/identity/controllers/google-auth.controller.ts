@@ -95,3 +95,4 @@ export class GoogleAuthController {
 }
 
 export const googleAuthController = new GoogleAuthController();
+

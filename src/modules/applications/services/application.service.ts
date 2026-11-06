@@ -738,7 +738,7 @@ export class ApplicationService {
       'application:view',
     );
 
-    const methodsState = providerAvailabilityService.computeState(app.authMethods);
+    const methodsState = await providerAvailabilityService.computeState(app.authMethods, app._id);
 
     return {
       applicationId: app._id.toString(),
@@ -846,7 +846,7 @@ export class ApplicationService {
       },
     });
 
-    const methodsState = providerAvailabilityService.computeState(app.authMethods);
+    const methodsState = await providerAvailabilityService.computeState(app.authMethods, app._id);
 
     return {
       applicationId: app._id.toString(),
