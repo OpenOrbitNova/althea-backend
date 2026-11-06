@@ -2,6 +2,7 @@ import { Schema, model, Document, Types } from 'mongoose';
 
 export type AuthenticationStatus = 'PENDING' | 'AUTHENTICATING' | 'AUTHENTICATED' | 'FAILED';
 export type AuthorizationStatus = 'PENDING' | 'AUTHORIZED' | 'COMPLETED' | 'EXPIRED' | 'CANCELLED';
+export type CodeChallengeMethod = 'S256' | 'plain';
 
 export interface IOAuthTransaction {
   _id: Types.ObjectId;

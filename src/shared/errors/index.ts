@@ -1,5 +1,6 @@
 export type ErrorCode =
   | 'INVALID_REQUEST'
+  | 'INVALID_GRANT'
   | 'VALIDATION_ERROR'
   | 'AUTHENTICATION_ERROR'
   | 'AUTHORIZATION_ERROR'
@@ -51,6 +52,12 @@ export class ValidationError extends AppError {
 export class BadRequestError extends AppError {
   constructor(message: string = 'Invalid request', details?: unknown) {
     super(message, 400, 'INVALID_REQUEST', details);
+  }
+}
+
+export class InvalidGrantError extends AppError {
+  constructor(message: string = 'Invalid grant', details?: unknown) {
+    super(message, 400, 'INVALID_GRANT', details);
   }
 }
 

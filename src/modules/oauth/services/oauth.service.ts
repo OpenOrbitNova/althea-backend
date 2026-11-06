@@ -4,14 +4,17 @@ import { providerAvailabilityService } from '../../applications/services/provide
 import { authService } from '../../identity/services/auth.service';
 import { User, UserDocument } from '../../identity/models/user.model';
 import { oauthTransactionService } from './oauth-transaction.service';
+import { authorizationCodeService } from './authorization-code.service';
 import {
   OAuthTransactionDocument,
   CodeChallengeMethod,
 } from '../models';
 import {
+  BadRequestError,
   NotFoundError,
   ValidationError,
   ForbiddenError,
+  ConflictError,
 } from '../../../shared/errors';
 import { RequestContext } from '../../providers/types';
 import { getLogger } from '../../../config';
@@ -33,6 +36,8 @@ export interface AuthorizeResult {
   transaction: OAuthTransactionDocument;
   authenticated: boolean;
   user?: UserDocument;
+  code?: string;
+  redirectUri?: string;
 }
 
 export interface HostedTransactionDetailsDto {
@@ -181,10 +186,32 @@ export class OAuthService {
           existingUser._id,
         );
 
+        // Generate authorization code for this SSO session
+        const { rawCode } = await authorizationCodeService.generateCode({
+          clientId: transaction.clientId,
+          applicationId: transaction.applicationId,
+          userId: existingUser._id,
+          sessionId: userSession.sessionId,
+          redirectUri: transaction.redirectUri,
+          scopes: transaction.scopes,
+          transactionId: transaction.transactionId,
+          codeChallenge: transaction.codeChallenge,
+          codeChallengeMethod: transaction.codeChallengeMethod,
+        });
+
+        const callbackUrl = this.buildCallbackUrl(transaction.redirectUri, {
+          code: rawCode,
+          state: transaction.state,
+        });
+
+        await oauthTransactionService.markCompleted(transaction.transactionId);
+
         return {
           transaction,
           authenticated: true,
           user: existingUser,
+          code: rawCode,
+          redirectUri: callbackUrl,
         };
       }
     }
@@ -193,6 +220,48 @@ export class OAuthService {
       transaction,
       authenticated: false,
     };
+  }
+
+  /**
+   * Safely constructs an OAuth callback URL with query parameters.
+   * RFC 6749 Section 3.1.2: The endpoint URI MUST NOT include a fragment component.
+   */
+  buildCallbackUrl(baseUri: string, params: Record<string, string | undefined>): string {
+    if (!baseUri || typeof baseUri !== 'string') {
+      throw new ValidationError('Redirect URI is required');
+    }
+
+    if (baseUri.includes('#')) {
+      throw new ValidationError('Redirect URI must not contain a fragment identifier');
+    }
+
+    const url = new URL(baseUri);
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) {
+        url.searchParams.set(key, value);
+      }
+    });
+
+    // Ensure no fragment is present
+    url.hash = '';
+
+    return url.toString();
+  }
+
+  /**
+   * Builds an OAuth error redirect URL according to RFC 6749 Section 4.1.2.1.
+   */
+  buildErrorCallbackUrl(
+    baseUri: string,
+    error: string,
+    errorDescription?: string,
+    state?: string,
+  ): string {
+    return this.buildCallbackUrl(baseUri, {
+      error,
+      error_description: errorDescription,
+      state,
+    });
   }
 
   /**
@@ -230,7 +299,8 @@ export class OAuthService {
   }
 
   /**
-   * ALE-FE-016: Authenticates user credentials within the context of a hosted authorization transaction.
+   * ALE-FE-016 & ALE-BE-038: Authenticates user credentials within the context of a hosted authorization transaction
+   * and issues an authorization code with the client redirect URL.
    */
   async authenticateHostedTransaction(
     transactionId: string,
@@ -254,11 +324,98 @@ export class OAuthService {
       new Types.ObjectId(loginResult.user.id),
     );
 
+    // Generate cryptographically secure authorization code (ALE-BE-037)
+    const { rawCode } = await authorizationCodeService.generateCode({
+      clientId: transaction.clientId,
+      applicationId: transaction.applicationId,
+      userId: new Types.ObjectId(loginResult.user.id),
+      sessionId: loginResult.session.sessionId,
+      redirectUri: transaction.redirectUri,
+      scopes: transaction.scopes,
+      transactionId: transaction.transactionId,
+      codeChallenge: transaction.codeChallenge,
+      codeChallengeMethod: transaction.codeChallengeMethod,
+      ctx,
+    });
+
+    // Mark transaction COMPLETED (replay attack prevention)
+    await oauthTransactionService.markCompleted(transaction.transactionId);
+
+    // Construct secure callback URL (ALE-BE-038)
+    const callbackUrl = this.buildCallbackUrl(transaction.redirectUri, {
+      code: rawCode,
+      state: transaction.state,
+    });
+
     return {
       session: loginResult.session,
       user: loginResult.user,
       transaction,
+      code: rawCode,
+      state: transaction.state,
+      redirectUri: callbackUrl,
+    };
+  }
+
+  /**
+   * ALE-BE-038: Completes an authorized transaction and issues an authorization code with callback redirect URL.
+   */
+  async completeAuthorization(transactionId: string, ctx: RequestContext = {}) {
+    const transaction = await oauthTransactionService.getTransaction(transactionId);
+
+    if (transaction.authorizationStatus === 'COMPLETED') {
+      throw new ConflictError('Authorization transaction has already been completed');
+    }
+
+    if (transaction.authorizationStatus === 'CANCELLED') {
+      throw new ForbiddenError('Cannot complete cancelled authorization transaction');
+    }
+
+    if (transaction.authorizationStatus !== 'AUTHORIZED') {
+      throw new ValidationError('Authorization transaction is not in an authorized state');
+    }
+
+    if (!transaction.userId) {
+      throw new ValidationError('No authenticated user is associated with this transaction');
+    }
+
+    // Verify application redirect URI is still active
+    const isRegistered = await ApplicationRedirectUri.findOne({
+      applicationId: transaction.applicationId,
+      uri: transaction.redirectUri,
+    });
+
+    if (!isRegistered) {
+      throw new BadRequestError('The transaction redirect_uri is not registered for this application');
+    }
+
+    // Generate authorization code
+    const { rawCode } = await authorizationCodeService.generateCode({
+      clientId: transaction.clientId,
+      applicationId: transaction.applicationId,
+      userId: transaction.userId,
+      sessionId: `ses_${transaction.userId.toString()}`,
       redirectUri: transaction.redirectUri,
+      scopes: transaction.scopes,
+      transactionId: transaction.transactionId,
+      codeChallenge: transaction.codeChallenge,
+      codeChallengeMethod: transaction.codeChallengeMethod,
+      ctx,
+    });
+
+    // Mark transaction COMPLETED
+    await oauthTransactionService.markCompleted(transaction.transactionId);
+
+    // Build secure callback URL
+    const callbackUrl = this.buildCallbackUrl(transaction.redirectUri, {
+      code: rawCode,
+      state: transaction.state,
+    });
+
+    return {
+      code: rawCode,
+      state: transaction.state,
+      redirectUri: callbackUrl,
     };
   }
 

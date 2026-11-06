@@ -409,6 +409,53 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/v1/oauth/transactions/{transactionId}/complete': {
+      post: {
+        summary: 'ALE-BE-038: Complete authorized transaction and issue authorization code',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'transactionId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Unique authorization transaction ID',
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Authorization code generated and safe callback URL provided',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        code: { type: 'string', example: 'ac_AbCdEf1234...' },
+                        redirectUri: {
+                          type: 'string',
+                          example: 'https://client.example.com/callback?code=ac_AbCdEf1234...&state=xyz',
+                        },
+                        state: { type: 'string', example: 'xyz' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '403': { description: 'Forbidden if transaction cancelled' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+          '409': { description: 'Conflict if transaction already completed' },
+        },
+      },
+    },
     '/api/v1/auth/google/authorize': {
       get: {
         summary: 'ALE-BE-032: Initiate Google OAuth 2.0 authorization transaction',

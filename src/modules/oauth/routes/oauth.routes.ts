@@ -14,6 +14,9 @@ router.get('/transactions/:transactionId', (req, res, next) =>
 router.post('/transactions/:transactionId/authenticate', (req, res, next) =>
   oauthController.authenticateHostedTransaction(req, res, next),
 );
+router.post('/transactions/:transactionId/complete', (req, res, next) =>
+  oauthController.completeAuthorization(req, res, next),
+);
 router.post('/transactions/:transactionId/cancel', (req, res, next) =>
   oauthController.cancelHostedTransaction(req, res, next),
 );

@@ -58,15 +58,10 @@ export class OAuthController {
 
       // Case A: User is already authenticated with valid session
       if (result.authenticated && result.user) {
+        const finalRedirectUri = result.redirectUri || result.transaction.redirectUri;
+
         if (req.method === 'GET' && req.accepts('html') && !req.accepts('json')) {
-          const dest = new URL(result.transaction.redirectUri);
-          if (result.transaction.state) {
-            dest.searchParams.set('state', result.transaction.state);
-          }
-          if (userSession?.sessionId) {
-            dest.searchParams.set('session_id', userSession.sessionId);
-          }
-          return res.redirect(dest.toString());
+          return res.redirect(finalRedirectUri);
         }
 
         res.status(200).json({
@@ -79,7 +74,8 @@ export class OAuthController {
               email: result.user.email,
               displayName: result.user.displayName,
             },
-            redirectUri: result.transaction.redirectUri,
+            code: result.code,
+            redirectUri: finalRedirectUri,
             state: result.transaction.state,
           },
         });
@@ -156,8 +152,33 @@ export class OAuthController {
         data: {
           session: result.session,
           user: result.user,
+          code: result.code,
+          state: result.state,
           redirectUri: result.redirectUri,
         },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * ALE-BE-038: POST /api/v1/oauth/transactions/:transactionId/complete
+   * Completes an authorized transaction and issues an authorization code with callback redirect URL.
+   */
+  async completeAuthorization(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { transactionId } = req.params;
+      const result = await oauthService.completeAuthorization(transactionId, {
+        urc: req.urc,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      res.status(200).json({
+        status: 'success',
+        message: 'Authorization completed successfully',
+        data: result,
       });
     } catch (error) {
       next(error);
