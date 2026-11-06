@@ -9,6 +9,7 @@ export interface IOAuthTransaction {
   transactionId: string;
   clientId: string;
   applicationId: Types.ObjectId;
+  organizationId?: Types.ObjectId;
   userId?: Types.ObjectId;
   redirectUri: string;
   responseType: string;
@@ -45,6 +46,11 @@ const oauthTransactionSchema = new Schema<OAuthTransactionDocument>(
       type: Schema.Types.ObjectId,
       ref: 'Application',
       required: [true, 'Application ID is required'],
+      index: true,
+    },
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Organization',
       index: true,
     },
     userId: {

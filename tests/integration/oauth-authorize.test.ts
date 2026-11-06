@@ -3,7 +3,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import mongoose, { Types } from 'mongoose';
 import { createApp } from '../../src/server';
-import { Application, ApplicationRedirectUri } from '../../src/modules/applications/models';
+import { Application, ApplicationRedirectUri, ApplicationAccess } from '../../src/modules/applications/models';
+import { Organization, OrganizationMember } from '../../src/modules/organizations/models';
 import { User } from '../../src/modules/identity/models';
 import { Session } from '../../src/modules/sessions/models';
 import { PasswordCredential } from '../../src/modules/identity/models/password-credential.model';
@@ -38,6 +39,9 @@ describe('Epic 12: OAuth Authorization Endpoint & Hosted Flow (ALE-BE-036)', () 
     vi.spyOn(AuditLog, 'create').mockResolvedValue({} as any);
     vi.spyOn(ApplicationProviderConfiguration, 'findOne').mockResolvedValue(null as any);
     vi.spyOn(AuthorizationCode, 'create').mockResolvedValue({} as any);
+    vi.spyOn(Organization, 'findById').mockResolvedValue({ _id: orgId, ownerId: userId, status: 'ACTIVE' } as any);
+    vi.spyOn(OrganizationMember, 'findOne').mockResolvedValue({ organizationId: orgId, userId, status: 'ACTIVE' } as any);
+    vi.spyOn(ApplicationAccess, 'findOne').mockResolvedValue({ applicationId: appId, userId, status: 'ACTIVE' } as any);
   });
 
   describe('GET /oauth/authorize - Request Validation', () => {

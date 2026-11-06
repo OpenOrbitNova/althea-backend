@@ -106,6 +106,32 @@ export class IdentityResolutionService {
       const existingUserByEmail = await User.findOne({ email: normalizedEmail });
 
       if (existingUserByEmail) {
+        if (existingUserByEmail.status === 'DEACTIVATED' || existingUserByEmail.status === 'SUSPENDED') {
+          throw new ForbiddenError(`Associated account is ${existingUserByEmail.status.toLowerCase()}`);
+        }
+
+        // WILD-011: Verified email allows automatic multi-provider canonical resolution
+        if (profile.emailVerified) {
+          logger.info(
+            { email: normalizedEmail, provider: normalizedProvider, userId: existingUserByEmail._id },
+            '[IdentityResolutionService] Linking verified external identity to existing user by email',
+          );
+
+          const linkedIdentity = await this.linkExternalIdentityToUser(
+            existingUserByEmail._id,
+            profile,
+            ctx,
+          );
+
+          return {
+            user: existingUserByEmail,
+            externalIdentity: linkedIdentity,
+            isNewUser: false,
+            isNewLink: true,
+          };
+        }
+
+        // Unverified email: Do NOT silently merge! (WILD-011 & WILD-013)
         logger.warn(
           {
             email: normalizedEmail,
@@ -113,10 +139,26 @@ export class IdentityResolutionService {
             providerUserId,
             existingUserId: existingUserByEmail._id,
           },
-          '[IdentityResolutionService] Account collision: Refusing automatic merge based on email alone',
+          '[IdentityResolutionService] Account collision with unverified email: Refusing automatic merge',
         );
 
-        // Security requirement: Never silently merge accounts by email
+        await AuditLog.create({
+          eventId: crypto.randomUUID(),
+          eventType: 'IDENTITY_CONFLICT_DETECTED',
+          userId: existingUserByEmail._id,
+          organizationId: ctx.organizationId as Types.ObjectId | undefined,
+          applicationId: ctx.applicationId as Types.ObjectId | undefined,
+          urc: ctx.urc,
+          ipAddress: ctx.ipAddress,
+          userAgent: ctx.userAgent,
+          status: 'FAILURE',
+          metadata: {
+            provider: normalizedProvider,
+            reason: 'UNVERIFIED_EMAIL_COLLISION',
+          },
+        });
+
+        // Security requirement: Never silently merge accounts by unverified email
         throw new ConflictError(
           'An account with this email address already exists. Please authenticate using your primary credentials to link your external provider.',
           'ACCOUNT_LINKING_REQUIRED',

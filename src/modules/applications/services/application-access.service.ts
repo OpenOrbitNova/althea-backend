@@ -1,0 +1,331 @@
+import crypto from 'crypto';
+import { Types } from 'mongoose';
+import { Application, ApplicationAccess, ApplicationAccessStatus, ApplicationAccessDocument } from '../models';
+import { Organization, OrganizationMember } from '../../organizations/models';
+import { User } from '../../identity/models';
+import { AuditLog } from '../../audit/models';
+import {
+  NotFoundError,
+  ForbiddenError,
+} from '../../../shared/errors';
+import { getLogger } from '../../../config';
+import { RequestContext } from '../../providers/types';
+
+export interface GrantAccessOptions {
+  roles?: string[];
+  metadata?: Record<string, unknown>;
+}
+
+export interface UpdateAccessOptions {
+  roles?: string[];
+  metadata?: Record<string, unknown>;
+  status?: ApplicationAccessStatus;
+}
+
+export class ApplicationAccessService {
+  /**
+   * WILD-008: Grants a user access to a specific application within a tenant.
+   * Invariant: User must be an active member of the application's organization.
+   */
+  async grantAccess(
+    applicationId: string | Types.ObjectId,
+    userId: string | Types.ObjectId,
+    options: GrantAccessOptions = {},
+    ctx: RequestContext = {},
+  ): Promise<ApplicationAccessDocument> {
+    const logger = getLogger();
+    const appObjectId = new Types.ObjectId(applicationId);
+    const userObjectId = new Types.ObjectId(userId);
+
+    const app = await Application.findById(appObjectId);
+    if (!app) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const org = await Organization.findById(app.organizationId);
+    if (!org || org.status !== 'ACTIVE') {
+      throw new ForbiddenError('Application belongs to an inactive or non-existent organization');
+    }
+
+    const user = await User.findById(userObjectId);
+    if (!user || user.status !== 'ACTIVE') {
+      throw new NotFoundError('User not found or is not active');
+    }
+
+    // Verify user is an active organization member or the owner
+    const isOwner = org.ownerId.equals(userObjectId);
+    const member = await OrganizationMember.findOne({
+      organizationId: org._id,
+      userId: userObjectId,
+      status: 'ACTIVE',
+    });
+
+    if (!isOwner && !member) {
+      logger.warn(
+        { applicationId: app._id, organizationId: org._id, userId: user._id },
+        '[ApplicationAccessService] Access grant denied: User is not an active organization member',
+      );
+      throw new ForbiddenError('User must be an active organization member to be granted application access');
+    }
+
+    let access = await ApplicationAccess.findOne({
+      applicationId: app._id,
+      userId: user._id,
+    });
+
+    if (access) {
+      access.status = 'ACTIVE';
+      if (options.roles) {
+        access.roles = options.roles;
+      }
+      if (options.metadata) {
+        access.metadata = { ...access.metadata, ...options.metadata };
+      }
+      await access.save();
+    } else {
+      access = await ApplicationAccess.create({
+        applicationId: app._id,
+        organizationId: org._id,
+        userId: user._id,
+        status: 'ACTIVE',
+        roles: options.roles || ['user'],
+        metadata: options.metadata || {},
+      });
+    }
+
+    await AuditLog.create({
+      eventId: crypto.randomUUID(),
+      eventType: 'APPLICATION_ACCESS_GRANTED',
+      userId: user._id,
+      organizationId: org._id,
+      applicationId: app._id,
+      urc: ctx.urc,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      status: 'SUCCESS',
+      metadata: { roles: access.roles },
+    });
+
+    logger.info(
+      { applicationId: app._id, userId: user._id },
+      '[ApplicationAccessService] Application access granted successfully',
+    );
+
+    return access;
+  }
+
+  /**
+   * WILD-008: Revokes application access for a user.
+   */
+  async revokeAccess(
+    applicationId: string | Types.ObjectId,
+    userId: string | Types.ObjectId,
+    ctx: RequestContext = {},
+  ): Promise<ApplicationAccessDocument> {
+    const logger = getLogger();
+    const appObjectId = new Types.ObjectId(applicationId);
+    const userObjectId = new Types.ObjectId(userId);
+
+    const access = await ApplicationAccess.findOne({
+      applicationId: appObjectId,
+      userId: userObjectId,
+    });
+
+    if (!access) {
+      throw new NotFoundError('Application access record not found');
+    }
+
+    access.status = 'REVOKED';
+    await access.save();
+
+    await AuditLog.create({
+      eventId: crypto.randomUUID(),
+      eventType: 'APPLICATION_ACCESS_REVOKED',
+      userId: userObjectId,
+      organizationId: access.organizationId,
+      applicationId: appObjectId,
+      urc: ctx.urc,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      status: 'SUCCESS',
+    });
+
+    logger.info(
+      { applicationId: appObjectId, userId: userObjectId },
+      '[ApplicationAccessService] Application access revoked successfully',
+    );
+
+    return access;
+  }
+
+  /**
+   * WILD-009: Strict application user retrieval ensuring no cross-application leakage.
+   */
+  async getApplicationUsers(
+    applicationId: string | Types.ObjectId,
+    options: { page?: number; limit?: number } = {},
+  ) {
+    const appObjectId = new Types.ObjectId(applicationId);
+    const app = await Application.findById(appObjectId);
+    if (!app) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const page = Math.max(1, options.page || 1);
+    const limit = Math.min(100, Math.max(1, options.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const [accessList, total] = await Promise.all([
+      ApplicationAccess.find({ applicationId: appObjectId, status: 'ACTIVE' })
+        .populate('userId', 'email username firstName lastName displayName avatarUrl status')
+        .skip(skip)
+        .limit(limit)
+        .sort({ createdAt: -1 }),
+      ApplicationAccess.countDocuments({ applicationId: appObjectId, status: 'ACTIVE' }),
+    ]);
+
+    return {
+      users: accessList.map((item) => ({
+        id: item._id.toString(),
+        userId: item.userId,
+        status: item.status,
+        roles: item.roles,
+        metadata: item.metadata,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      })),
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  /**
+   * WILD-009: Retrieve specific application user profile.
+   */
+  async getApplicationUser(
+    applicationId: string | Types.ObjectId,
+    userId: string | Types.ObjectId,
+  ) {
+    const appObjectId = new Types.ObjectId(applicationId);
+    const userObjectId = new Types.ObjectId(userId);
+
+    const access = await ApplicationAccess.findOne({
+      applicationId: appObjectId,
+      userId: userObjectId,
+    }).populate('userId', 'email username firstName lastName displayName avatarUrl status');
+
+    if (!access) {
+      throw new NotFoundError('User does not have access to this application');
+    }
+
+    return {
+      id: access._id.toString(),
+      userId: access.userId,
+      applicationId: access.applicationId.toString(),
+      organizationId: access.organizationId.toString(),
+      status: access.status,
+      roles: access.roles,
+      metadata: access.metadata,
+      createdAt: access.createdAt,
+      updatedAt: access.updatedAt,
+    };
+  }
+
+  /**
+   * WILD-009: Updates application user roles/metadata.
+   */
+  async updateApplicationUser(
+    applicationId: string | Types.ObjectId,
+    userId: string | Types.ObjectId,
+    updates: UpdateAccessOptions,
+    ctx: RequestContext = {},
+  ) {
+    const appObjectId = new Types.ObjectId(applicationId);
+    const userObjectId = new Types.ObjectId(userId);
+
+    const access = await ApplicationAccess.findOne({
+      applicationId: appObjectId,
+      userId: userObjectId,
+    });
+
+    if (!access) {
+      throw new NotFoundError('User does not have access to this application');
+    }
+
+    if (updates.status) {
+      access.status = updates.status;
+    }
+    if (updates.roles) {
+      access.roles = updates.roles;
+    }
+    if (updates.metadata) {
+      access.metadata = { ...access.metadata, ...updates.metadata };
+    }
+
+    await access.save();
+
+    await AuditLog.create({
+      eventId: crypto.randomUUID(),
+      eventType: 'APPLICATION_ACCESS_UPDATED',
+      userId: userObjectId,
+      organizationId: access.organizationId,
+      applicationId: appObjectId,
+      urc: ctx.urc,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      status: 'SUCCESS',
+      metadata: { roles: access.roles, status: access.status },
+    });
+
+    return access;
+  }
+
+  /**
+   * WILD-008: Verify if a user is authorized for an application.
+   * Both organization membership and application access must be active.
+   */
+  async checkAccess(
+    applicationId: string | Types.ObjectId,
+    userId: string | Types.ObjectId,
+  ): Promise<boolean> {
+    const appObjectId = new Types.ObjectId(applicationId);
+    const userObjectId = new Types.ObjectId(userId);
+
+    const app = await Application.findById(appObjectId);
+    if (!app || app.status !== 'ACTIVE') {
+      return false;
+    }
+
+    const org = await Organization.findById(app.organizationId);
+    if (!org || org.status !== 'ACTIVE') {
+      return false;
+    }
+
+    // Check organization membership
+    const isOwner = org.ownerId.equals(userObjectId);
+    const member = await OrganizationMember.findOne({
+      organizationId: org._id,
+      userId: userObjectId,
+      status: 'ACTIVE',
+    });
+
+    if (!isOwner && !member) {
+      return false;
+    }
+
+    // Check application access
+    const access = await ApplicationAccess.findOne({
+      applicationId: app._id,
+      userId: userObjectId,
+      status: 'ACTIVE',
+    });
+
+    return Boolean(access);
+  }
+}
+
+export const applicationAccessService = new ApplicationAccessService();

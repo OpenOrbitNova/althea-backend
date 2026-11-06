@@ -8,6 +8,7 @@ import { InvalidGrantError, ValidationError } from '../../../shared/errors';
 export interface GenerateAuthorizationCodeParams {
   clientId: string;
   applicationId: Types.ObjectId;
+  organizationId?: Types.ObjectId;
   userId: Types.ObjectId;
   sessionId: string;
   redirectUri: string;
@@ -27,6 +28,8 @@ export interface ValidateAndConsumeCodeParams {
   rawCode: string;
   clientId: string;
   redirectUri: string;
+  applicationId?: string | Types.ObjectId;
+  organizationId?: string | Types.ObjectId;
   codeVerifier?: string;
   ctx?: {
     urc?: string;
@@ -86,6 +89,7 @@ export class AuthorizationCodeService {
       codeHash,
       clientId: params.clientId.trim(),
       applicationId: params.applicationId,
+      organizationId: params.organizationId,
       userId: params.userId,
       sessionId: params.sessionId.trim(),
       transactionId: params.transactionId ? params.transactionId.trim() : undefined,
@@ -241,6 +245,34 @@ export class AuthorizationCodeService {
         '[AuthorizationCodeService] Redirect URI mismatch during code consumption',
       );
       throw new InvalidGrantError('Redirect URI does not match the registered redirect URI for this code');
+    }
+
+    // 6a. Application binding check (WILD-016)
+    if (params.applicationId && codeDoc.applicationId.toString() !== params.applicationId.toString()) {
+      logger.warn(
+        {
+          expectedApplicationId: codeDoc.applicationId,
+          providedApplicationId: params.applicationId,
+        },
+        '[AuthorizationCodeService] Application mismatch during code consumption',
+      );
+      throw new InvalidGrantError('Authorization code was issued to a different application');
+    }
+
+    // 6b. Tenant (Organization) binding check (WILD-016)
+    if (
+      params.organizationId &&
+      codeDoc.organizationId &&
+      codeDoc.organizationId.toString() !== params.organizationId.toString()
+    ) {
+      logger.warn(
+        {
+          expectedOrganizationId: codeDoc.organizationId,
+          providedOrganizationId: params.organizationId,
+        },
+        '[AuthorizationCodeService] Tenant mismatch during code consumption',
+      );
+      throw new InvalidGrantError('Authorization code was issued to a different tenant');
     }
 
     // 7. PKCE verification

@@ -16,6 +16,7 @@ import {
 } from './middleware';
 
 import { authRoutes } from './modules/identity';
+import { accountLinkingRoutes } from './modules/identity/routes/account-linking.routes';
 import { organizationRoutes } from './modules/organizations';
 import { applicationRoutes } from './modules/applications';
 import { oauthRoutes } from './modules/oauth';
@@ -107,6 +108,7 @@ export function createApp(): Application {
 
   // Domain API Routes
   app.use('/api/v1/auth', authRoutes);
+  app.use('/api/v1/users/me/identities', accountLinkingRoutes);
   app.use('/api/v1/organizations', organizationRoutes);
   app.use('/api/v1/applications', applicationRoutes);
   app.use('/oauth', oauthRoutes);

@@ -8,6 +8,7 @@ export interface IRefreshToken {
   sessionId: string;
   userId: Types.ObjectId;
   applicationId: Types.ObjectId;
+  organizationId?: Types.ObjectId;
   tokenHash: string;
   status: RefreshTokenStatus;
   issuedAt: Date;
@@ -46,6 +47,11 @@ const refreshTokenSchema = new Schema<RefreshTokenDocument>(
       type: Schema.Types.ObjectId,
       ref: 'Application',
       required: true,
+      index: true,
+    },
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Organization',
       index: true,
     },
     tokenHash: {

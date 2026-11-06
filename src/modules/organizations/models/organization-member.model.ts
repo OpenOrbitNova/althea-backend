@@ -1,12 +1,14 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
 export type OrganizationRole = 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER';
+export type OrganizationMemberStatus = 'ACTIVE' | 'SUSPENDED';
 
 export interface IOrganizationMember {
   _id: Types.ObjectId;
   organizationId: Types.ObjectId;
   userId: Types.ObjectId;
   role: OrganizationRole;
+  status: OrganizationMemberStatus;
   permissions?: string[];
   createdAt: Date;
   updatedAt: Date;
@@ -33,6 +35,13 @@ const organizationMemberSchema = new Schema<OrganizationMemberDocument>(
       enum: ['OWNER', 'ADMIN', 'DEVELOPER', 'VIEWER'],
       default: 'VIEWER',
       required: true,
+    },
+    status: {
+      type: String,
+      enum: ['ACTIVE', 'SUSPENDED'],
+      default: 'ACTIVE',
+      required: true,
+      index: true,
     },
     permissions: {
       type: [String],

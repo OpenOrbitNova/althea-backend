@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
-import { Application, ApplicationRedirectUri } from '../../applications/models';
+import { Application, ApplicationRedirectUri, ApplicationAccess } from '../../applications/models';
+import { Organization, OrganizationMember } from '../../organizations/models';
 import { providerAvailabilityService } from '../../applications/services/provider-availability.service';
 import { authService } from '../../identity/services/auth.service';
 import { User, UserDocument } from '../../identity/models/user.model';
@@ -77,6 +78,15 @@ export class OAuthService {
 
     if (app.status !== 'ACTIVE') {
       throw new ForbiddenError(`Application is ${app.status.toLowerCase()}`, 'unauthorized_client');
+    }
+
+    // WILD-002, WILD-005: Validate tenant organization boundary
+    const org = await Organization.findById(app.organizationId);
+    if (org && org.status !== 'ACTIVE') {
+      throw new ForbiddenError(
+        `Application belongs to an organization that is ${org.status.toLowerCase()}`,
+        'unauthorized_client',
+      );
     }
 
     // 2. Validate redirect_uri
@@ -167,6 +177,7 @@ export class OAuthService {
     // 6. Create authorization transaction
     const transaction = await oauthTransactionService.createTransaction({
       applicationId: app._id,
+      organizationId: app.organizationId,
       clientId: app.clientId,
       redirectUri,
       responseType: params.response_type,
@@ -181,38 +192,74 @@ export class OAuthService {
     if (userSession && userSession.userId) {
       const existingUser = await User.findById(userSession.userId);
       if (existingUser && existingUser.status === 'ACTIVE') {
-        await oauthTransactionService.markAuthenticated(
-          transaction.transactionId,
-          existingUser._id,
-        );
+        // Tenant boundary & Application Access Check (WILD-003, WILD-005, WILD-008)
+        let isAuthorized = true;
+        if (org) {
+          const isOwner = org.ownerId && org.ownerId.equals(existingUser._id);
+          const member = await OrganizationMember.findOne({
+            organizationId: org._id,
+            userId: existingUser._id,
+            status: 'ACTIVE',
+          });
 
-        // Generate authorization code for this SSO session
-        const { rawCode } = await authorizationCodeService.generateCode({
-          clientId: transaction.clientId,
-          applicationId: transaction.applicationId,
-          userId: existingUser._id,
-          sessionId: userSession.sessionId,
-          redirectUri: transaction.redirectUri,
-          scopes: transaction.scopes,
-          transactionId: transaction.transactionId,
-          codeChallenge: transaction.codeChallenge,
-          codeChallengeMethod: transaction.codeChallengeMethod,
-        });
+          if (!isOwner && !member) {
+            throw new ForbiddenError(
+              'User is not an active member of the organization that owns this application',
+              'access_denied',
+            );
+          }
 
-        const callbackUrl = this.buildCallbackUrl(transaction.redirectUri, {
-          code: rawCode,
-          state: transaction.state,
-        });
+          // Check application access
+          const access = await ApplicationAccess.findOne({
+            applicationId: app._id,
+            userId: existingUser._id,
+          });
 
-        await oauthTransactionService.markCompleted(transaction.transactionId);
+          if (access && access.status !== 'ACTIVE') {
+            throw new ForbiddenError(
+              'User application access has been revoked or suspended',
+              'access_denied',
+            );
+          }
 
-        return {
-          transaction,
-          authenticated: true,
-          user: existingUser,
-          code: rawCode,
-          redirectUri: callbackUrl,
-        };
+          isAuthorized = isOwner || Boolean(member);
+        }
+
+        if (isAuthorized) {
+          await oauthTransactionService.markAuthenticated(
+            transaction.transactionId,
+            existingUser._id,
+          );
+
+          // Generate authorization code for this SSO session
+          const { rawCode } = await authorizationCodeService.generateCode({
+            clientId: transaction.clientId,
+            applicationId: transaction.applicationId,
+            organizationId: app.organizationId,
+            userId: existingUser._id,
+            sessionId: userSession.sessionId,
+            redirectUri: transaction.redirectUri,
+            scopes: transaction.scopes,
+            transactionId: transaction.transactionId,
+            codeChallenge: transaction.codeChallenge,
+            codeChallengeMethod: transaction.codeChallengeMethod,
+          });
+
+          const callbackUrl = this.buildCallbackUrl(transaction.redirectUri, {
+            code: rawCode,
+            state: transaction.state,
+          });
+
+          await oauthTransactionService.markCompleted(transaction.transactionId);
+
+          return {
+            transaction,
+            authenticated: true,
+            user: existingUser,
+            code: rawCode,
+            redirectUri: callbackUrl,
+          };
+        }
       }
     }
 
@@ -328,6 +375,7 @@ export class OAuthService {
     const { rawCode } = await authorizationCodeService.generateCode({
       clientId: transaction.clientId,
       applicationId: transaction.applicationId,
+      organizationId: app.organizationId,
       userId: new Types.ObjectId(loginResult.user.id),
       sessionId: loginResult.session.sessionId,
       redirectUri: transaction.redirectUri,
@@ -390,9 +438,11 @@ export class OAuthService {
     }
 
     // Generate authorization code
+    const app = await Application.findById(transaction.applicationId);
     const { rawCode } = await authorizationCodeService.generateCode({
       clientId: transaction.clientId,
       applicationId: transaction.applicationId,
+      organizationId: transaction.organizationId || app?.organizationId,
       userId: transaction.userId,
       sessionId: `ses_${transaction.userId.toString()}`,
       redirectUri: transaction.redirectUri,

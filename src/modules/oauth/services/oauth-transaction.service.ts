@@ -15,6 +15,7 @@ import { getLogger } from '../../../config';
 
 export interface CreateOAuthTransactionParams {
   applicationId: Types.ObjectId;
+  organizationId?: Types.ObjectId;
   clientId: string;
   redirectUri: string;
   responseType: string;
@@ -46,6 +47,7 @@ export class OAuthTransactionService {
       transactionId,
       clientId: params.clientId.trim(),
       applicationId: params.applicationId,
+      organizationId: params.organizationId,
       redirectUri: params.redirectUri.trim(),
       responseType: params.responseType.trim(),
       scopes: params.scopes,

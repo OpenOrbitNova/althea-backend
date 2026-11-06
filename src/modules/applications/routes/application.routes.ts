@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { applicationController } from '../controllers/application.controller';
+import { applicationUserController } from '../controllers/application-user.controller';
 import { providerConfigRoutes } from '../../providers/routes';
 import { requireAuth } from '../../../middleware';
 
@@ -11,6 +12,13 @@ router.use(requireAuth);
 router.get('/:applicationId', (req, res, next) => applicationController.get(req, res, next));
 router.patch('/:applicationId', (req, res, next) => applicationController.update(req, res, next));
 router.delete('/:applicationId', (req, res, next) => applicationController.delete(req, res, next));
+
+// Application Users & Access routes (WILD-008 & WILD-009)
+router.get('/:applicationId/users', (req, res, next) => applicationUserController.list(req, res, next));
+router.post('/:applicationId/users', (req, res, next) => applicationUserController.grant(req, res, next));
+router.get('/:applicationId/users/:userId', (req, res, next) => applicationUserController.get(req, res, next));
+router.patch('/:applicationId/users/:userId', (req, res, next) => applicationUserController.update(req, res, next));
+router.delete('/:applicationId/users/:userId', (req, res, next) => applicationUserController.revoke(req, res, next));
 
 // Redirect URI routes (ALE-BE-026)
 router.get('/:applicationId/redirect-uris', (req, res, next) =>

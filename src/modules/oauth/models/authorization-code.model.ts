@@ -5,6 +5,7 @@ export interface IAuthorizationCode {
   codeHash: string;
   clientId: string;
   applicationId: Types.ObjectId;
+  organizationId?: Types.ObjectId;
   userId: Types.ObjectId;
   sessionId: string;
   transactionId?: string;
@@ -46,6 +47,11 @@ const authorizationCodeSchema = new Schema<AuthorizationCodeDocument, unknown, I
       type: Schema.Types.ObjectId,
       ref: 'Application',
       required: [true, 'applicationId is required'],
+      index: true,
+    },
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Organization',
       index: true,
     },
     userId: {
