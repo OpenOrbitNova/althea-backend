@@ -76,3 +76,48 @@ Alethia Global User
 - **Tenant Isolation**: Every organization operation verifies user membership server-side. Users cannot retrieve, modify, or deactivate organizations they do not belong to.
 - **Audit Trail**: Tenant lifecycle events (`ORGANIZATION_CREATED`, `ORGANIZATION_UPDATED`, `ORGANIZATION_DELETED`) are audited with correlation metadata.
 
+## Organization RBAC & Member Management (Epic 5)
+
+Alethia enforces isolated Role-Based Access Control per tenant. A user's role in Organization A has zero influence on their permissions in Organization B.
+
+### Three-Level Authorization Model:
+
+```text
+Request
+  │
+  ▼
+1. Authentication (`requireAuth`) ──► 401 if missing/invalid session
+  │
+  ▼
+2. Tenant Membership (`requireOrganizationMember`) ──► 403 if not a member
+  │
+  ▼
+3. Permission Check (`requireOrganizationPermission`) ──► 403 if role insufficient
+  │
+  ▼
+Controller / Service / Data Store
+```
+
+### Initial Role Matrix:
+
+| Permission | OWNER | ADMIN | DEVELOPER | VIEWER |
+|---|:---:|:---:|:---:|:---:|
+| `org:view` | ✅ | ✅ | ✅ | ✅ |
+| `org:update` | ✅ | ✅ | ❌ | ❌ |
+| `org:delete` | ✅ | ❌ | ❌ | ❌ |
+| `member:view` | ✅ | ✅ | ✅ | ✅ |
+| `member:add` | ✅ | ✅ | ❌ | ❌ |
+| `member:update_role` | ✅ | ✅ | ❌ | ❌ |
+| `member:remove` | ✅ | ✅ | ❌ | ❌ |
+| `application:view` | ✅ | ✅ | ✅ | ✅ |
+| `application:create` | ✅ | ✅ | ✅ | ❌ |
+| `application:manage` | ✅ | ✅ | ✅ | ❌ |
+| `security:manage` | ✅ | ✅ | ❌ | ❌ |
+| `ownership:manage` | ✅ | ❌ | ❌ | ❌ |
+
+### Member Management Security:
+- **Ownership Invariants**: Exactly one owner per organization. The owner cannot be downgraded or removed via member endpoints.
+- **Global Identity Decoupling**: Removing an organization member deletes only the tenant membership (`OrganizationMember`) record, preserving the user's global Alethia account and other tenant memberships.
+- **Audit Logging**: Emits `ORGANIZATION_MEMBER_ADDED`, `ORGANIZATION_MEMBER_ROLE_CHANGED`, and `ORGANIZATION_MEMBER_REMOVED` with actor and target correlation metadata.
+
+

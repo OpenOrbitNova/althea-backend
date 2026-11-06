@@ -423,7 +423,7 @@ describe('Epic 4: Organization Management (ALE-BE-020 & ALE-BE-021)', () => {
 
       expect(response.status).toBe(403);
       expect(response.body.error.code).toBe('AUTHORIZATION_ERROR');
-      expect(response.body.error.message).toContain('Only the organization owner');
+      expect(response.body.error.message).toContain('Insufficient permissions');
     });
   });
 });

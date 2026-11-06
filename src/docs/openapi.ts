@@ -377,6 +377,134 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/v1/organizations/{organizationId}/members': {
+      get: {
+        summary: 'ALE-BE-023: List members of an organization with safe profile details',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'organizationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Organization ID or URL-safe slug',
+          },
+        ],
+        responses: {
+          '200': { description: 'List of organization members' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden if not an organization member' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+      post: {
+        summary: 'ALE-BE-023: Add an existing Alethia user to an organization',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'organizationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['email', 'role'],
+                properties: {
+                  email: { type: 'string', format: 'email', example: 'developer@example.com' },
+                  role: { type: 'string', enum: ['ADMIN', 'DEVELOPER', 'VIEWER'], example: 'DEVELOPER' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: 'Member added successfully' },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden if insufficient permissions' },
+          '404': { description: 'User or Organization not found' },
+          '409': { description: 'User is already a member' },
+        },
+      },
+    },
+    '/api/v1/organizations/{organizationId}/members/{memberId}': {
+      patch: {
+        summary: 'ALE-BE-023: Change member role (OWNER and ADMIN only, owner cannot be modified)',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'organizationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+          {
+            name: 'memberId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['role'],
+                properties: {
+                  role: { type: 'string', enum: ['ADMIN', 'DEVELOPER', 'VIEWER'] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Member role updated successfully' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+      delete: {
+        summary: 'ALE-BE-023: Remove member from organization (owner cannot be removed)',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'organizationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+          {
+            name: 'memberId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        responses: {
+          '200': { description: 'Member removed successfully' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
   },
   components: {
     parameters: {
