@@ -14,7 +14,7 @@ declare global {
 }
 /* eslint-enable @typescript-eslint/no-namespace */
 
-function extractSessionId(req: Request): string | null {
+export function extractSessionId(req: Request): string | null {
   // 1. Check header x-session-id
   const headerSessionId = req.headers['x-session-id'];
   if (typeof headerSessionId === 'string' && headerSessionId.trim()) {

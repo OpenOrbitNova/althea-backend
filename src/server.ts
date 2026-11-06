@@ -18,6 +18,7 @@ import {
 import { authRoutes } from './modules/identity';
 import { organizationRoutes } from './modules/organizations';
 import { applicationRoutes } from './modules/applications';
+import { oauthRoutes } from './modules/oauth';
 import { openApiSpec } from './docs/openapi';
 
 export function createApp(): Application {
@@ -108,6 +109,8 @@ export function createApp(): Application {
   app.use('/api/v1/auth', authRoutes);
   app.use('/api/v1/organizations', organizationRoutes);
   app.use('/api/v1/applications', applicationRoutes);
+  app.use('/oauth', oauthRoutes);
+  app.use('/api/v1/oauth', oauthRoutes);
 
   // 404 & Error Handling
   app.use(notFoundHandler);

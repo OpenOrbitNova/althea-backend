@@ -253,6 +253,162 @@ export const openApiSpec = {
         },
       },
     },
+    '/oauth/authorize': {
+      get: {
+        summary: 'ALE-BE-036: OAuth 2.0 / OpenID Connect authorization endpoint',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'client_id',
+            in: 'query',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Registered client ID of the application',
+          },
+          {
+            name: 'redirect_uri',
+            in: 'query',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Registered callback URI of the client application',
+          },
+          {
+            name: 'response_type',
+            in: 'query',
+            required: true,
+            schema: { type: 'string', example: 'code' },
+            description: 'OAuth 2.0 response type (must be code)',
+          },
+          {
+            name: 'scope',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', example: 'openid profile email' },
+            description: 'Space-delimited OAuth scopes',
+          },
+          {
+            name: 'state',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Opaque client state value for CSRF mitigation',
+          },
+          {
+            name: 'code_challenge',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'PKCE code challenge',
+          },
+          {
+            name: 'code_challenge_method',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', example: 'S256' },
+            description: 'PKCE method (S256)',
+          },
+          {
+            name: 'nonce',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'OpenID Connect nonce',
+          },
+        ],
+        responses: {
+          '200': { description: 'Authorization transaction initiated or authenticated' },
+          '302': { description: 'Browser redirection to hosted login or client callback' },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '403': { description: 'Application is inactive or deactivated' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
+    '/api/v1/oauth/transactions/{transactionId}': {
+      get: {
+        summary: 'ALE-FE-015: Retrieve safe transaction details for hosted authorization page',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'transactionId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Unique authorization transaction ID',
+          },
+        ],
+        responses: {
+          '200': { description: 'Safe transaction metadata returned successfully' },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
+    '/api/v1/oauth/transactions/{transactionId}/authenticate': {
+      post: {
+        summary: 'ALE-FE-016: Authenticate user credentials within hosted authorization transaction',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'transactionId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Unique authorization transaction ID',
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['email', 'password'],
+                properties: {
+                  email: { type: 'string', format: 'email' },
+                  password: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'User authenticated and transaction authorized' },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden if password auth is disabled or user suspended' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
+    '/api/v1/oauth/transactions/{transactionId}/cancel': {
+      post: {
+        summary: 'ALE-FE-015: Cancel hosted authorization transaction',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'transactionId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Unique authorization transaction ID',
+          },
+        ],
+        responses: {
+          '200': { description: 'Authorization transaction cancelled' },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
     '/api/v1/auth/google/authorize': {
       get: {
         summary: 'ALE-BE-032: Initiate Google OAuth 2.0 authorization transaction',

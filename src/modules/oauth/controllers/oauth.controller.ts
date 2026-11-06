@@ -1,0 +1,187 @@
+import { Request, Response, NextFunction } from 'express';
+import { Types } from 'mongoose';
+import { oauthService } from '../services/oauth.service';
+import { Session } from '../../sessions/models';
+import { extractSessionId } from '../../../middleware/auth.middleware';
+
+export class OAuthController {
+  /**
+   * ALE-BE-036: OAuth 2.0 / OIDC Authorization Endpoint
+   * GET /oauth/authorize & POST /oauth/authorize
+   */
+  async authorize(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const client_id = (req.query.client_id || req.body?.client_id) as string | undefined;
+      const redirect_uri = (req.query.redirect_uri || req.body?.redirect_uri) as string | undefined;
+      const response_type = (req.query.response_type || req.body?.response_type) as string | undefined;
+      const scope = (req.query.scope || req.body?.scope) as string | undefined;
+      const state = (req.query.state || req.body?.state) as string | undefined;
+      const code_challenge = (req.query.code_challenge || req.body?.code_challenge) as string | undefined;
+      const code_challenge_method = (req.query.code_challenge_method || req.body?.code_challenge_method) as string | undefined;
+      const nonce = (req.query.nonce || req.body?.nonce) as string | undefined;
+
+      // Check existing session from cookie or header
+      let userSession: { userId: Types.ObjectId; sessionId: string } | undefined;
+      const sessionId = extractSessionId(req);
+
+      if (sessionId) {
+        const session = await Session.findOne({
+          sessionId,
+          status: 'ACTIVE',
+          expiresAt: { $gt: new Date() },
+        });
+
+        if (session) {
+          userSession = {
+            userId: session.userId,
+            sessionId: session.sessionId,
+          };
+        }
+      }
+
+      const result = await oauthService.authorize(
+        {
+          client_id,
+          redirect_uri,
+          response_type,
+          scope,
+          state,
+          code_challenge,
+          code_challenge_method,
+          nonce,
+        },
+        userSession,
+      );
+
+      const frontendBaseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+      const hostedAuthUrl = `${frontendBaseUrl}/oauth/authorize?transaction_id=${result.transaction.transactionId}`;
+
+      // Case A: User is already authenticated with valid session
+      if (result.authenticated && result.user) {
+        if (req.method === 'GET' && req.accepts('html') && !req.accepts('json')) {
+          const dest = new URL(result.transaction.redirectUri);
+          if (result.transaction.state) {
+            dest.searchParams.set('state', result.transaction.state);
+          }
+          if (userSession?.sessionId) {
+            dest.searchParams.set('session_id', userSession.sessionId);
+          }
+          return res.redirect(dest.toString());
+        }
+
+        res.status(200).json({
+          status: 'success',
+          data: {
+            transactionId: result.transaction.transactionId,
+            authenticated: true,
+            user: {
+              id: result.user._id.toString(),
+              email: result.user.email,
+              displayName: result.user.displayName,
+            },
+            redirectUri: result.transaction.redirectUri,
+            state: result.transaction.state,
+          },
+        });
+        return;
+      }
+
+      // Case B: User must authenticate via hosted authentication interface
+      if (req.method === 'GET' && req.accepts('html') && !req.accepts('json')) {
+        return res.redirect(hostedAuthUrl);
+      }
+
+      res.status(200).json({
+        status: 'success',
+        data: {
+          transactionId: result.transaction.transactionId,
+          hostedAuthUrl,
+          authenticated: false,
+          state: result.transaction.state,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /api/v1/oauth/transactions/:transactionId
+   * Retrieves safe metadata for hosted frontend presentation.
+   */
+  async getTransactionDetails(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { transactionId } = req.params;
+      const details = await oauthService.getHostedTransactionDetails(transactionId);
+
+      res.status(200).json({
+        status: 'success',
+        data: details,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/v1/oauth/transactions/:transactionId/authenticate
+   * ALE-FE-016: Password login for hosted authorization flow.
+   */
+  async authenticateHostedTransaction(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { transactionId } = req.params;
+      const { email, password } = req.body;
+
+      const result = await oauthService.authenticateHostedTransaction(
+        transactionId,
+        { email, password },
+        {
+          urc: req.urc,
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        },
+      );
+
+      // Set session cookie
+      res.cookie('alethia_session', result.session.sessionId, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        expires: result.session.expiresAt,
+      });
+
+      res.status(200).json({
+        status: 'success',
+        message: 'Authentication successful',
+        data: {
+          session: result.session,
+          user: result.user,
+          redirectUri: result.redirectUri,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/v1/oauth/transactions/:transactionId/cancel
+   * Cancels authorization transaction.
+   */
+  async cancelHostedTransaction(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { transactionId } = req.params;
+      const result = await oauthService.cancelHostedTransaction(transactionId);
+
+      res.status(200).json({
+        status: 'success',
+        message: 'Authorization transaction cancelled',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+}
+
+export const oauthController = new OAuthController();

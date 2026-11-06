@@ -297,3 +297,4 @@ export class GitHubProvider implements IdentityProvider {
 }
 
 export const githubProvider = new GitHubProvider();
+
