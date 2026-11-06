@@ -13,3 +13,4 @@ router.put('/:provider', (req, res, next) => providerConfigController.save(req, 
 router.delete('/:provider', (req, res, next) => providerConfigController.delete(req, res, next));
 
 export { router as providerConfigRoutes };
+

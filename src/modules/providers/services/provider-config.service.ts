@@ -14,11 +14,7 @@ import {
 } from '../../../shared/errors';
 import { getLogger } from '../../../config';
 
-export interface RequestContext {
-  urc?: string;
-  ipAddress?: string;
-  userAgent?: string;
-}
+import { RequestContext } from '../types';
 
 function formatProviderConfig(doc: ApplicationProviderConfigDocument): ProviderConfigResponseDto {
   return {

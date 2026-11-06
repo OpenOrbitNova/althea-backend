@@ -60,3 +60,15 @@ export interface ProviderProfileContext {
   idToken?: string;
   tokenResponse?: ProviderTokenResponse;
 }
+
+/**
+ * Common request metadata context for audit logging and tracing.
+ */
+export interface RequestContext {
+  urc?: string;
+  ipAddress?: string;
+  userAgent?: string;
+  applicationId?: unknown;
+  organizationId?: unknown;
+}
+

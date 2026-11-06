@@ -17,3 +17,4 @@ export interface ExternalIdentityProfile {
   avatarUrl?: string;
   rawProfile?: unknown;
 }
+

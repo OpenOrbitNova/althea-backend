@@ -35,3 +35,4 @@ export interface IdentityProvider {
    */
   getUserProfile(context: ProviderProfileContext): Promise<ExternalIdentityProfile>;
 }
+

@@ -67,3 +67,4 @@ export class DuplicateProviderError extends ProviderError {
     super(`Identity provider '${providerType}' is already registered`, 409, 'DUPLICATE_PROVIDER', details);
   }
 }
+

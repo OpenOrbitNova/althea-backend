@@ -253,6 +253,107 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/v1/auth/google/authorize': {
+      get: {
+        summary: 'ALE-BE-032: Initiate Google OAuth 2.0 authorization transaction',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'applicationId',
+            in: 'query',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Application ID requesting authentication',
+          },
+          {
+            name: 'redirectUri',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Optional registered client application redirect URI',
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Authorization URL and state parameter',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        authorizationUrl: { type: 'string' },
+                        state: { type: 'string' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '302': { description: 'Redirect to Google OAuth consent screen' },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '403': { description: 'Forbidden if Google authentication is disabled for application' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
+    '/api/v1/auth/google/callback': {
+      get: {
+        summary: 'ALE-BE-032 & ALE-BE-033: Google OAuth 2.0 authorization code callback',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'code',
+            in: 'query',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Google authorization code',
+          },
+          {
+            name: 'state',
+            in: 'query',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Cryptographically secure state token',
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'User authenticated successfully with established Alethia session',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        session: { type: 'object' },
+                        user: { type: 'object' },
+                        redirectUri: { type: 'string' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '302': { description: 'Redirect to registered application callback' },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '403': { description: 'Forbidden if user account is deactivated or suspended' },
+          '409': { description: 'Conflict if account exists with email and manual linking is required' },
+        },
+      },
+    },
     '/api/v1/organizations': {
       post: {
         summary: 'ALE-BE-020: Create a new organization with authenticated creator as owner',

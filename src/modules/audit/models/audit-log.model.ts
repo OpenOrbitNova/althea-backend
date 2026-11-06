@@ -30,7 +30,9 @@ export type AuditEventType =
   | 'PROVIDER_CONFIG_UPDATED'
   | 'PROVIDER_CONFIG_DELETED'
   | 'PASSWORD_CHANGED'
-  | 'OAUTH_LOGIN';
+  | 'OAUTH_LOGIN'
+  | 'EXTERNAL_IDENTITY_LINKED'
+  | 'EXTERNAL_IDENTITY_UNLINKED';
 
 export type AuditEventStatus = 'SUCCESS' | 'FAILURE';
 

@@ -32,3 +32,4 @@ export interface ProviderConfigResponseDto {
   createdAt: Date | string;
   updatedAt: Date | string;
 }
+

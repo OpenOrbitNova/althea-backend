@@ -1,0 +1,251 @@
+import crypto from 'crypto';
+import { Types } from 'mongoose';
+import { Application, ApplicationRedirectUri } from '../../applications/models';
+import { Session } from '../../sessions/models';
+import { AuditLog } from '../../audit/models';
+import { googleProvider } from '../google/google.provider';
+import { providerConfigService } from './provider-config.service';
+import { authTransactionService } from './auth-transaction.service';
+import { identityResolutionService } from './identity-resolution.service';
+import {
+  NotFoundError,
+  ValidationError,
+  ForbiddenError,
+} from '../../../shared/errors';
+import {
+  ProviderConfigurationError,
+  ProviderAuthenticationError,
+} from '../errors/provider.errors';
+import { getLogger } from '../../../config';
+
+export interface InitiateGoogleAuthParams {
+  applicationId: string;
+  redirectUri?: string;
+  callbackBaseUrl: string;
+}
+
+export interface GoogleCallbackParams {
+  code?: string;
+  state?: string;
+  error?: string;
+  errorDescription?: string;
+  callbackBaseUrl: string;
+  urc?: string;
+  ipAddress?: string;
+  userAgent?: string;
+}
+
+export class GoogleAuthService {
+  /**
+   * Helper to retrieve and validate Google credentials for an application.
+   */
+  private async getGoogleCredentials(applicationId: Types.ObjectId) {
+    try {
+      const credentials = await providerConfigService.getDecryptedCredentials(applicationId, 'GOOGLE');
+      if (!credentials.enabled) {
+        throw new ProviderConfigurationError('Google provider is disabled for this application');
+      }
+      return credentials;
+    } catch (err: unknown) {
+      // Fallback to platform-level environment variables if application configuration has not been saved
+      if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+        return {
+          clientId: process.env.GOOGLE_CLIENT_ID,
+          clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+          scopes: ['openid', 'email', 'profile'],
+          enabled: true,
+        };
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Step 1: Initiate Google OAuth transaction and generate authorization URL.
+   */
+  async initiateGoogleAuth(params: InitiateGoogleAuthParams): Promise<{
+    authorizationUrl: string;
+    state: string;
+  }> {
+    if (!params.applicationId || !Types.ObjectId.isValid(params.applicationId)) {
+      throw new ValidationError('Valid applicationId is required');
+    }
+
+    const app = await Application.findById(params.applicationId);
+    if (!app || app.status === 'DEACTIVATED') {
+      throw new NotFoundError('Application not found');
+    }
+
+    if (app.status !== 'ACTIVE') {
+      throw new ForbiddenError(`Application is ${app.status.toLowerCase()}`);
+    }
+
+    // Rule: Application must have GOOGLE enabled in its authMethods
+    if (!app.authMethods.includes('GOOGLE')) {
+      throw new ForbiddenError('Google authentication is not enabled for this application');
+    }
+
+    // Validate that client app's redirectUri (if provided) is registered
+    if (params.redirectUri) {
+      const registeredUri = await ApplicationRedirectUri.findOne({
+        applicationId: app._id,
+        uri: params.redirectUri,
+      });
+
+      if (!registeredUri) {
+        throw new ValidationError('The specified redirect_uri is not registered for this application');
+      }
+    }
+
+    // Retrieve decrypted Google OAuth credentials
+    const credentials = await this.getGoogleCredentials(app._id);
+
+    // Create secure authentication transaction
+    const transaction = await authTransactionService.createTransaction({
+      provider: 'GOOGLE',
+      applicationId: app._id,
+      redirectUri: params.redirectUri,
+    });
+
+    const alethiaCallbackUrl = `${params.callbackBaseUrl}/api/v1/auth/google/callback`;
+
+    const authorizationUrl = await googleProvider.getAuthorizationUrl({
+      clientId: credentials.clientId,
+      redirectUri: alethiaCallbackUrl,
+      state: transaction.state,
+      nonce: transaction.nonce,
+      scopes: credentials.scopes,
+    });
+
+    return {
+      authorizationUrl,
+      state: transaction.state,
+    };
+  }
+
+  /**
+   * Step 2: Handle authorization code callback, exchange tokens, resolve identity, and establish session.
+   */
+  async handleGoogleCallback(params: GoogleCallbackParams): Promise<{
+    session: {
+      sessionId: string;
+      expiresAt: Date;
+    };
+    user: {
+      id: string;
+      email?: string;
+      displayName?: string;
+      avatarUrl?: string;
+    };
+    redirectUri?: string;
+  }> {
+    const logger = getLogger();
+
+    if (params.error) {
+      throw new ProviderAuthenticationError(
+        params.errorDescription || `Google returned error: ${params.error}`,
+      );
+    }
+
+    if (!params.code) {
+      throw new ValidationError('Authorization code is missing from callback');
+    }
+
+    // 1. Validate and atomically consume transaction state (CSRF / Replay protection)
+    const transaction = await authTransactionService.validateAndConsumeTransaction(
+      params.state,
+      'GOOGLE',
+    );
+
+    const app = await Application.findById(transaction.applicationId);
+    if (!app || app.status !== 'ACTIVE') {
+      throw new ForbiddenError('Application is inactive or not found');
+    }
+
+    // 2. Retrieve decrypted Google credentials
+    const credentials = await this.getGoogleCredentials(app._id);
+
+    // 3. Exchange authorization code server-side for Google tokens
+    const alethiaCallbackUrl = `${params.callbackBaseUrl}/api/v1/auth/google/callback`;
+    const tokens = await googleProvider.exchangeCode({
+      code: params.code,
+      clientId: credentials.clientId,
+      clientSecret: credentials.clientSecret,
+      redirectUri: alethiaCallbackUrl,
+    });
+
+    // 4. Retrieve external user profile from Google
+    const profile = await googleProvider.getUserProfile({
+      accessToken: tokens.accessToken,
+      idToken: tokens.idToken,
+      tokenResponse: tokens,
+    });
+
+    // 5. Resolve or link user identity via IdentityResolutionService
+    const { user } = await identityResolutionService.resolveExternalIdentity(profile, {
+      applicationId: app._id,
+      organizationId: app.organizationId,
+      urc: params.urc,
+      ipAddress: params.ipAddress,
+      userAgent: params.userAgent,
+    });
+
+    // 6. Establish Alethia session
+    const sessionId = `ses_${crypto.randomUUID().replace(/-/g, '')}`;
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+
+    const session = await Session.create({
+      sessionId,
+      userId: user._id,
+      status: 'ACTIVE',
+      ipAddress: params.ipAddress,
+      userAgent: params.userAgent,
+      lastActiveAt: new Date(),
+      expiresAt,
+    });
+
+    // 7. Audit log
+    await AuditLog.create({
+      eventId: crypto.randomUUID(),
+      eventType: 'OAUTH_LOGIN',
+      userId: user._id,
+      organizationId: app.organizationId,
+      applicationId: app._id,
+      urc: params.urc,
+      ipAddress: params.ipAddress,
+      userAgent: params.userAgent,
+      status: 'SUCCESS',
+      metadata: {
+        provider: 'GOOGLE',
+        providerUserId: profile.providerUserId,
+        sessionId: session.sessionId,
+      },
+    });
+
+    logger.info(
+      {
+        userId: user._id,
+        applicationId: app._id,
+        provider: 'GOOGLE',
+        sessionId: session.sessionId,
+      },
+      '[GoogleAuthService] Google authentication completed successfully',
+    );
+
+    return {
+      session: {
+        sessionId: session.sessionId,
+        expiresAt: session.expiresAt,
+      },
+      user: {
+        id: user._id.toString(),
+        email: user.email,
+        displayName: user.displayName,
+        avatarUrl: user.avatarUrl,
+      },
+      redirectUri: transaction.redirectUri,
+    };
+  }
+}
+
+export const googleAuthService = new GoogleAuthService();
