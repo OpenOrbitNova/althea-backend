@@ -13,6 +13,7 @@ import { TokenRequestValidator, ValidatedTokenRequest } from '../validators/toke
 import { TokenRequestParams, TokenResponseDto } from '../types/token.types';
 import { OAuthProtocolError } from '../errors/oauth-protocol.error';
 import { AuditLog } from '../../audit/models';
+import { auditService } from '../../audit/services/audit.service';
 import { getLogger } from '../../../config';
 import { RequestContext } from '../../providers/types';
 import { verifyPassword } from '../../../infrastructure/crypto';
@@ -29,6 +30,10 @@ export class OAuthTokenService {
 
     if (validated.grantType === 'refresh_token') {
       return this.handleRefreshTokenGrant(validated, ctx);
+    }
+
+    if (validated.grantType === 'client_credentials') {
+      return this.handleClientCredentialsGrant(validated, ctx);
     }
 
     return this.handleAuthorizationCodeGrant(validated, ctx);
@@ -175,6 +180,128 @@ export class OAuthTokenService {
     }
 
     return responseDto;
+  }
+
+  /**
+   * ALE-BE-085: Handle client_credentials grant type for application backend authentication.
+   * Authenticates client application using clientId and clientSecret.
+   * Emits application access token with maximum 30 min lifetime (default 15 mins).
+   */
+  private async handleClientCredentialsGrant(
+    validated: Extract<ValidatedTokenRequest, { grantType: 'client_credentials' }>,
+    ctx: RequestContext,
+  ): Promise<TokenResponseDto> {
+    const logger = getLogger();
+
+    // 1. Find application by clientId
+    const app = await Application.findOne({ clientId: validated.clientId });
+    if (!app || app.status === 'DEACTIVATED') {
+      logger.warn({ clientId: validated.clientId }, '[OAuthTokenService] Client not found or deactivated');
+      await auditService.record({
+        eventType: 'APPLICATION_TOKEN_REJECTED',
+        category: 'APPLICATIONS',
+        severity: 'MEDIUM',
+        status: 'FAILURE',
+        urc: ctx.urc,
+        ipAddress: ctx.ipAddress,
+        userAgent: ctx.userAgent,
+        metadata: { clientId: validated.clientId, reason: 'Client not found or deactivated' },
+      });
+      throw new OAuthProtocolError('invalid_client', 'Client application not found');
+    }
+
+    if (app.status !== 'ACTIVE') {
+      logger.warn({ clientId: validated.clientId, status: app.status }, '[OAuthTokenService] Application inactive');
+      await auditService.record({
+        eventType: 'APPLICATION_TOKEN_REJECTED',
+        category: 'APPLICATIONS',
+        severity: 'MEDIUM',
+        status: 'FAILURE',
+        organizationId: app.organizationId,
+        applicationId: app._id,
+        urc: ctx.urc,
+        ipAddress: ctx.ipAddress,
+        userAgent: ctx.userAgent,
+        metadata: { clientId: validated.clientId, status: app.status },
+      });
+      throw new OAuthProtocolError('unauthorized_client', `Application is ${app.status.toLowerCase()}`);
+    }
+
+    // 2. Validate tenant organization
+    const org = await Organization.findById(app.organizationId);
+    if (!org || org.status !== 'ACTIVE') {
+      logger.warn({ organizationId: app.organizationId }, '[OAuthTokenService] Organization inactive');
+      await auditService.record({
+        eventType: 'APPLICATION_TOKEN_REJECTED',
+        category: 'APPLICATIONS',
+        severity: 'MEDIUM',
+        status: 'FAILURE',
+        organizationId: app.organizationId,
+        applicationId: app._id,
+        urc: ctx.urc,
+        ipAddress: ctx.ipAddress,
+        userAgent: ctx.userAgent,
+        metadata: { clientId: validated.clientId, reason: 'Organization inactive' },
+      });
+      throw new OAuthProtocolError('unauthorized_client', 'Application belongs to an inactive organization');
+    }
+
+    // 3. Verify client_secret against Argon2id hash
+    const isValidSecret = await verifyPassword(validated.clientSecret, app.clientSecretHash);
+    if (!isValidSecret) {
+      logger.warn({ clientId: validated.clientId }, '[OAuthTokenService] Invalid client credentials');
+      await auditService.record({
+        eventType: 'APPLICATION_TOKEN_REJECTED',
+        category: 'APPLICATIONS',
+        severity: 'HIGH',
+        status: 'FAILURE',
+        organizationId: app.organizationId,
+        applicationId: app._id,
+        urc: ctx.urc,
+        ipAddress: ctx.ipAddress,
+        userAgent: ctx.userAgent,
+        metadata: { clientId: validated.clientId, reason: 'Invalid client credentials' },
+      });
+      throw new OAuthProtocolError('invalid_client', 'Invalid client credentials');
+    }
+
+    // 4. Issue application access token (15 mins default, max 30 mins)
+    const scopes = validated.scope
+      ? validated.scope.split(' ').filter(Boolean)
+      : ['hosted_login:initiate', 'application:read'];
+
+    const tokenResult = await accessTokenService.generateApplicationToken({
+      applicationId: app._id.toString(),
+      organizationId: org._id.toString(),
+      clientId: app.clientId,
+      scopes,
+      ttlSeconds: 900,
+    });
+
+    // 5. Audit token issuance
+    await auditService.record({
+      eventType: 'APPLICATION_TOKEN_ISSUED',
+      category: 'APPLICATIONS',
+      severity: 'LOW',
+      status: 'SUCCESS',
+      organizationId: org._id,
+      applicationId: app._id,
+      urc: ctx.urc,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      metadata: {
+        clientId: app.clientId,
+        scopes,
+        expiresIn: tokenResult.expiresIn,
+      },
+    });
+
+    return {
+      access_token: tokenResult.accessToken,
+      token_type: 'Bearer',
+      expires_in: tokenResult.expiresIn,
+      scope: scopes.join(' '),
+    };
   }
 
   private async handleRefreshTokenGrant(

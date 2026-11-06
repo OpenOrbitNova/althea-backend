@@ -1,6 +1,10 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
-export type ApplicationAccessStatus = 'ACTIVE' | 'REVOKED' | 'SUSPENDED';
+export type ApplicationAccessStatus =
+  | 'ACTIVE'
+  | 'REVOKED'
+  | 'SUSPENDED'
+  | 'PENDING_INVITATION';
 
 export interface IApplicationAccess {
   _id: Types.ObjectId;
@@ -10,6 +14,7 @@ export interface IApplicationAccess {
   status: ApplicationAccessStatus;
   roles: string[];
   metadata: Record<string, unknown>;
+  lastLoginAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -38,7 +43,7 @@ const applicationAccessSchema = new Schema<ApplicationAccessDocument>(
     },
     status: {
       type: String,
-      enum: ['ACTIVE', 'REVOKED', 'SUSPENDED'],
+      enum: ['ACTIVE', 'REVOKED', 'SUSPENDED', 'PENDING_INVITATION'],
       default: 'ACTIVE',
       required: true,
       index: true,
@@ -50,6 +55,9 @@ const applicationAccessSchema = new Schema<ApplicationAccessDocument>(
     metadata: {
       type: Schema.Types.Mixed,
       default: {},
+    },
+    lastLoginAt: {
+      type: Date,
     },
   },
   {
@@ -66,4 +74,8 @@ export const ApplicationAccess = model<ApplicationAccessDocument>(
   'ApplicationAccess',
   applicationAccessSchema,
 );
+
+export const ApplicationUser = ApplicationAccess;
+export type ApplicationUserDocument = ApplicationAccessDocument;
+export type IApplicationUser = IApplicationAccess;
 

@@ -25,13 +25,20 @@ export class TokenController {
         client_secret: body.client_secret,
       };
 
-      // 2. Support client_id via HTTP Basic Authentication (RFC 6749 Section 2.3.1)
+      // 2. Support client_id & client_secret via HTTP Basic Authentication (RFC 6749 Section 2.3.1)
       const authHeader = req.headers['authorization'];
-      if (!params.client_id && authHeader && authHeader.startsWith('Basic ')) {
+      if (authHeader && authHeader.startsWith('Basic ')) {
         const credentials = Buffer.from(authHeader.slice(6), 'base64').toString('utf-8');
-        const [clientId] = credentials.split(':');
-        if (clientId) {
-          params.client_id = clientId;
+        const colonIdx = credentials.indexOf(':');
+        if (colonIdx !== -1) {
+          const clientId = credentials.slice(0, colonIdx);
+          const clientSecret = credentials.slice(colonIdx + 1);
+          if (clientId && !params.client_id) {
+            params.client_id = clientId;
+          }
+          if (clientSecret && !params.client_secret) {
+            params.client_secret = clientSecret;
+          }
         }
       }
 

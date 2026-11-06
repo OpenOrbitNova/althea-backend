@@ -5,8 +5,11 @@ import {
   ApplicationDocument,
   ApplicationRedirectUri,
   ApplicationAllowedOrigin,
+  ApplicationInvitation,
   AuthMethod,
 } from '../models';
+import { domainPolicyService } from './domain-policy.service';
+import { auditService } from '../../audit/services/audit.service';
 import {
   CreateApplicationInput,
   CreateApplicationSchema,
@@ -993,6 +996,263 @@ export class ApplicationService {
       responseTypesSupported: ['code'],
       grantTypesSupported: ['authorization_code', 'refresh_token'],
     };
+  }
+
+  /**
+   * ALE-BE-098: GET application access policy
+   */
+  async getAccessPolicy(applicationId: string, userId: string) {
+    if (!Types.ObjectId.isValid(applicationId)) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const app = await Application.findOne({
+      _id: new Types.ObjectId(applicationId),
+      status: { $ne: 'DEACTIVATED' },
+    });
+    if (!app) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const member = await OrganizationMember.findOne({
+      organizationId: app.organizationId,
+      userId: new Types.ObjectId(userId),
+    });
+    if (!member) {
+      throw new ForbiddenError('You do not have access to this application');
+    }
+
+    return app.accessPolicy || { type: 'PUBLIC', allowedDomains: [] };
+  }
+
+  /**
+   * ALE-BE-098: PUT application access policy
+   */
+  async updateAccessPolicy(
+    applicationId: string,
+    userId: string,
+    input: { type: string; allowedDomains?: string[] },
+    ctx: RequestContext = {},
+  ) {
+    if (!Types.ObjectId.isValid(applicationId)) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const app = await Application.findOne({
+      _id: new Types.ObjectId(applicationId),
+      status: { $ne: 'DEACTIVATED' },
+    });
+    if (!app) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const member = await OrganizationMember.findOne({
+      organizationId: app.organizationId,
+      userId: new Types.ObjectId(userId),
+    });
+    if (!member || !['OWNER', 'ADMIN'].includes(member.role)) {
+      throw new ForbiddenError('Only organization owners and administrators can modify access policies');
+    }
+
+    const validTypes = ['PUBLIC', 'INVITE_ONLY', 'DOMAIN_RESTRICTED'];
+    if (!input.type || !validTypes.includes(input.type)) {
+      throw new ValidationError(`Policy type must be one of: ${validTypes.join(', ')}`);
+    }
+
+    let normalizedDomains: string[] = [];
+    if (input.type === 'DOMAIN_RESTRICTED') {
+      if (!Array.isArray(input.allowedDomains) || input.allowedDomains.length === 0) {
+        throw new ValidationError('DOMAIN_RESTRICTED policy requires at least one allowed domain');
+      }
+
+      const domainSet = new Set<string>();
+      for (const d of input.allowedDomains) {
+        const norm = domainPolicyService.normalizeDomain(d);
+        if (!norm || !domainPolicyService.validateDomain(norm)) {
+          throw new ValidationError(`Invalid domain syntax: '${d}'`);
+        }
+        domainSet.add(norm);
+      }
+      normalizedDomains = Array.from(domainSet);
+    }
+
+    app.accessPolicy = {
+      type: input.type as 'PUBLIC' | 'INVITE_ONLY' | 'DOMAIN_RESTRICTED',
+      allowedDomains: normalizedDomains,
+    };
+    await app.save();
+
+    await auditService.record({
+      eventType: 'APPLICATION_ACCESS_POLICY_CHANGED',
+      category: 'APPLICATIONS',
+      severity: 'MEDIUM',
+      status: 'SUCCESS',
+      organizationId: app.organizationId,
+      applicationId: app._id,
+      userId: new Types.ObjectId(userId),
+      urc: ctx.urc,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      metadata: { policy: app.accessPolicy },
+    });
+
+    return app.accessPolicy;
+  }
+
+  /**
+   * ALE-BE-099: Create application invitation
+   */
+  async createInvitation(
+    applicationId: string,
+    userId: string,
+    input: { email: string; expiresDays?: number },
+    ctx: RequestContext = {},
+  ) {
+    if (!Types.ObjectId.isValid(applicationId)) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const app = await Application.findOne({
+      _id: new Types.ObjectId(applicationId),
+      status: { $ne: 'DEACTIVATED' },
+    });
+    if (!app) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const member = await OrganizationMember.findOne({
+      organizationId: app.organizationId,
+      userId: new Types.ObjectId(userId),
+    });
+    if (!member || !['OWNER', 'ADMIN'].includes(member.role)) {
+      throw new ForbiddenError('Only organization owners and administrators can create invitations');
+    }
+
+    if (!input.email || typeof input.email !== 'string') {
+      throw new ValidationError('Email is required');
+    }
+
+    const email = input.email.trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      throw new ValidationError('Invalid email format');
+    }
+
+    const token = `inv_${crypto.randomBytes(24).toString('hex')}`;
+    const days = input.expiresDays || 7;
+    const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+
+    const invitation = await ApplicationInvitation.create({
+      applicationId: app._id,
+      organizationId: app.organizationId,
+      email,
+      status: 'PENDING',
+      invitedBy: new Types.ObjectId(userId),
+      token,
+      expiresAt,
+    });
+
+    await auditService.record({
+      eventType: 'APPLICATION_INVITATION_CREATED',
+      category: 'APPLICATIONS',
+      severity: 'LOW',
+      status: 'SUCCESS',
+      organizationId: app.organizationId,
+      applicationId: app._id,
+      userId: new Types.ObjectId(userId),
+      urc: ctx.urc,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      metadata: { email, invitationId: invitation._id },
+    });
+
+    return invitation;
+  }
+
+  /**
+   * ALE-BE-099: List application invitations
+   */
+  async listInvitations(applicationId: string, userId: string) {
+    if (!Types.ObjectId.isValid(applicationId)) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const app = await Application.findOne({
+      _id: new Types.ObjectId(applicationId),
+      status: { $ne: 'DEACTIVATED' },
+    });
+    if (!app) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const member = await OrganizationMember.findOne({
+      organizationId: app.organizationId,
+      userId: new Types.ObjectId(userId),
+    });
+    if (!member) {
+      throw new ForbiddenError('You do not have access to this application');
+    }
+
+    return ApplicationInvitation.find({
+      applicationId: app._id,
+    }).sort({ createdAt: -1 });
+  }
+
+  /**
+   * ALE-BE-099: Revoke application invitation
+   */
+  async revokeInvitation(
+    applicationId: string,
+    invitationId: string,
+    userId: string,
+    ctx: RequestContext = {},
+  ) {
+    if (!Types.ObjectId.isValid(applicationId) || !Types.ObjectId.isValid(invitationId)) {
+      throw new NotFoundError('Application or invitation not found');
+    }
+
+    const app = await Application.findOne({
+      _id: new Types.ObjectId(applicationId),
+      status: { $ne: 'DEACTIVATED' },
+    });
+    if (!app) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const member = await OrganizationMember.findOne({
+      organizationId: app.organizationId,
+      userId: new Types.ObjectId(userId),
+    });
+    if (!member || !['OWNER', 'ADMIN'].includes(member.role)) {
+      throw new ForbiddenError('Only organization owners and administrators can revoke invitations');
+    }
+
+    const invitation = await ApplicationInvitation.findOne({
+      _id: new Types.ObjectId(invitationId),
+      applicationId: app._id,
+    });
+    if (!invitation) {
+      throw new NotFoundError('Invitation not found');
+    }
+
+    invitation.status = 'REVOKED';
+    await invitation.save();
+
+    await auditService.record({
+      eventType: 'APPLICATION_INVITATION_REJECTED',
+      category: 'APPLICATIONS',
+      severity: 'LOW',
+      status: 'SUCCESS',
+      organizationId: app.organizationId,
+      applicationId: app._id,
+      userId: new Types.ObjectId(userId),
+      urc: ctx.urc,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      metadata: { invitationId: invitation._id, email: invitation.email },
+    });
+
+    return invitation;
   }
 }
 

@@ -15,6 +15,12 @@ export type ValidatedTokenRequest =
       clientId: string;
       clientSecret?: string;
       scope?: string;
+    }
+  | {
+      grantType: 'client_credentials';
+      clientId: string;
+      clientSecret: string;
+      scope?: string;
     };
 
 export class TokenRequestValidator {
@@ -45,7 +51,25 @@ export class TokenRequestValidator {
       };
     }
 
-    // 3. Handle authorization_code grant (RFC 6749 Section 4.1.3)
+    // 3. Handle client_credentials grant (RFC 6749 Section 4.4 & ALE-BE-085)
+    if (grantType === 'client_credentials') {
+      if (!params.client_id || typeof params.client_id !== 'string' || !params.client_id.trim()) {
+        throw new OAuthProtocolError('invalid_client', 'client_id parameter is required');
+      }
+
+      if (!params.client_secret || typeof params.client_secret !== 'string' || !params.client_secret.trim()) {
+        throw new OAuthProtocolError('invalid_client', 'client_secret parameter is required');
+      }
+
+      return {
+        grantType: 'client_credentials',
+        clientId: params.client_id.trim(),
+        clientSecret: params.client_secret.trim(),
+        scope: params.scope ? params.scope.trim() : undefined,
+      };
+    }
+
+    // 4. Handle authorization_code grant (RFC 6749 Section 4.1.3)
     if (grantType === 'authorization_code') {
       // Validate code
       if (!params.code || typeof params.code !== 'string' || !params.code.trim()) {
@@ -84,7 +108,7 @@ export class TokenRequestValidator {
 
     throw new OAuthProtocolError(
       'unsupported_grant_type',
-      `Unsupported grant_type '${grantType}'. Supported grant types are 'authorization_code' and 'refresh_token'.`,
+      `Unsupported grant_type '${grantType}'. Supported grant types are 'authorization_code', 'refresh_token', and 'client_credentials'.`,
     );
   }
 }

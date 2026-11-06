@@ -337,6 +337,131 @@ export class ApplicationController {
       next(error);
     }
   }
+
+  /**
+   * ALE-BE-098: GET /api/v1/applications/:applicationId/access-policy
+   */
+  async getAccessPolicy(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { applicationId } = req.params;
+      const callerId = req.user?._id?.toString() || req.user?.id || req.userId!;
+      const result = await applicationService.getAccessPolicy(applicationId, callerId);
+
+      res.status(200).json({
+        status: 'success',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * ALE-BE-098: PUT /api/v1/applications/:applicationId/access-policy
+   */
+  async updateAccessPolicy(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { applicationId } = req.params;
+      const callerId = req.user?._id?.toString() || req.user?.id || req.userId!;
+      const ctx = {
+        urc: (req.urc || req.headers['urc']) as string,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      };
+
+      const result = await applicationService.updateAccessPolicy(
+        applicationId,
+        callerId,
+        req.body,
+        ctx,
+      );
+
+      res.status(200).json({
+        status: 'success',
+        message: 'Application access policy updated successfully',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * ALE-BE-099: POST /api/v1/applications/:applicationId/invitations
+   */
+  async createInvitation(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { applicationId } = req.params;
+      const callerId = req.user?._id?.toString() || req.user?.id || req.userId!;
+      const ctx = {
+        urc: (req.urc || req.headers['urc']) as string,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      };
+
+      const result = await applicationService.createInvitation(
+        applicationId,
+        callerId,
+        req.body,
+        ctx,
+      );
+
+      res.status(201).json({
+        status: 'success',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * ALE-BE-099: GET /api/v1/applications/:applicationId/invitations
+   */
+  async listInvitations(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { applicationId } = req.params;
+      const callerId = req.user?._id?.toString() || req.user?.id || req.userId!;
+      const result = await applicationService.listInvitations(applicationId, callerId);
+
+      res.status(200).json({
+        status: 'success',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * ALE-BE-099: DELETE /api/v1/applications/:applicationId/invitations/:invitationId
+   */
+  async revokeInvitation(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { applicationId, invitationId } = req.params;
+      const callerId = req.user?._id?.toString() || req.user?.id || req.userId!;
+      const ctx = {
+        urc: (req.urc || req.headers['urc']) as string,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      };
+
+      const result = await applicationService.revokeInvitation(
+        applicationId,
+        invitationId,
+        callerId,
+        ctx,
+      );
+
+      res.status(200).json({
+        status: 'success',
+        message: 'Invitation revoked successfully',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const applicationController = new ApplicationController();

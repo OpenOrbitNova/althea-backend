@@ -143,7 +143,8 @@ export class AuditService {
       event.startsWith('TOKEN') ||
       event.startsWith('AUTHORIZATION_CODE') ||
       event.startsWith('REFRESH_TOKEN') ||
-      event.startsWith('SSO')
+      event.startsWith('SSO') ||
+      event.startsWith('HOSTED_LOGIN')
     ) {
       return 'OAUTH';
     }
@@ -199,6 +200,8 @@ export class AuditService {
       event === 'ORGANIZATION_DELETED' ||
       event === 'MEMBER_REMOVED' ||
       event.includes('FAILED') ||
+      event.includes('REJECTED') ||
+      event.includes('DENIED') ||
       status === 'FAILURE'
     ) {
       return 'MEDIUM';

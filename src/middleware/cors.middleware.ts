@@ -63,3 +63,4 @@ export function createCorsOptions(): cors.CorsOptions {
 }
 
 export const corsMiddleware = cors(createCorsOptions());
+

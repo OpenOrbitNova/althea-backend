@@ -10,3 +10,4 @@ router.get('/', requireAuth, (req, res, next) => {
 });
 
 export const auditRoutes = router;
+

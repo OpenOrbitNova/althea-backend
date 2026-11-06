@@ -15,6 +15,27 @@ export interface DecodedAccessToken {
   jti: string;
 }
 
+export interface DecodedApplicationToken {
+  iss: string;
+  sub: string;
+  aud: string;
+  client_id: string;
+  token_type: 'application';
+  scope: string;
+  tenant_id?: string;
+  iat: number;
+  exp: number;
+  jti: string;
+}
+
+export interface GenerateApplicationTokenParams {
+  applicationId: string;
+  organizationId: string;
+  clientId: string;
+  scopes?: string[];
+  ttlSeconds?: number;
+}
+
 export class AccessTokenService {
   private getIssuer(): string {
     return (
@@ -78,6 +99,86 @@ export class AccessTokenService {
     } catch (err) {
       if (err instanceof OAuthProtocolError) throw err;
       throw new OAuthProtocolError('invalid_grant', 'Invalid or expired access token');
+    }
+  }
+  /**
+   * ALE-BE-085: Generates a short-lived (<= 30 min) application access token.
+   * Default lifetime: 15 minutes (900 seconds).
+   * Represents backend application identity, not an end user.
+   */
+  async generateApplicationToken(
+    params: GenerateApplicationTokenParams,
+  ): Promise<{ accessToken: string; expiresIn: number }> {
+    const rawTtl = params.ttlSeconds || 900;
+    const ttlSeconds = Math.min(Math.max(rawTtl, 60), 1800); // 15 mins default, max 30 mins (1800s)
+    const jti = `apptok_${crypto.randomBytes(16).toString('base64url')}`;
+    const scopes = params.scopes?.length
+      ? params.scopes
+      : ['hosted_login:initiate', 'application:read'];
+
+    const accessToken = await signingService.sign(
+      {
+        tenant_id: params.organizationId,
+        client_id: params.clientId,
+        token_type: 'application',
+        scope: scopes.join(' '),
+        jti,
+      },
+      {
+        typ: 'at+jwt',
+        issuer: this.getIssuer(),
+        subject: params.applicationId,
+        audience: 'alethia',
+        expiresIn: ttlSeconds,
+      },
+    );
+
+    return {
+      accessToken,
+      expiresIn: ttlSeconds,
+    };
+  }
+
+  /**
+   * ALE-BE-086: Validates and verifies an application access token.
+   * Ensures token_type is strictly 'application' and audience is 'alethia'.
+   */
+  async verifyApplicationToken(token: string): Promise<DecodedApplicationToken> {
+    try {
+      const { payload } = await signingService.verify(token, {
+        issuer: this.getIssuer(),
+        allowedAlgorithms: ['RS256'],
+      });
+
+      if (payload.token_type !== 'application') {
+        throw new OAuthProtocolError(
+          'invalid_grant',
+          'Token is not an application access token',
+        );
+      }
+
+      if (payload.aud !== 'alethia') {
+        throw new OAuthProtocolError(
+          'invalid_grant',
+          'Invalid token audience for application access',
+        );
+      }
+
+      return {
+        iss: payload.iss as string,
+        sub: payload.sub as string,
+        aud: payload.aud as string,
+        client_id: payload.client_id as string,
+        token_type: 'application',
+        scope: (payload.scope as string) || '',
+        tenant_id: payload.tenant_id as string | undefined,
+        iat: payload.iat as number,
+        exp: payload.exp as number,
+        jti: payload.jti as string,
+      };
+    } catch (err) {
+      if (err instanceof OAuthProtocolError) throw err;
+      throw new OAuthProtocolError('invalid_grant', 'Invalid or expired application access token');
     }
   }
 }

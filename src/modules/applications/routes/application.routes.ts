@@ -30,6 +30,25 @@ router.get('/:applicationId/users/:userId', (req, res, next) => applicationUserC
 router.patch('/:applicationId/users/:userId', (req, res, next) => applicationUserController.update(req, res, next));
 router.delete('/:applicationId/users/:userId', (req, res, next) => applicationUserController.revoke(req, res, next));
 
+// Application Access Policy routes (ALE-BE-098)
+router.get('/:applicationId/access-policy', (req, res, next) =>
+  applicationController.getAccessPolicy(req, res, next),
+);
+router.put('/:applicationId/access-policy', (req, res, next) =>
+  applicationController.updateAccessPolicy(req, res, next),
+);
+
+// Application Invitations routes (ALE-BE-099)
+router.post('/:applicationId/invitations', (req, res, next) =>
+  applicationController.createInvitation(req, res, next),
+);
+router.get('/:applicationId/invitations', (req, res, next) =>
+  applicationController.listInvitations(req, res, next),
+);
+router.delete('/:applicationId/invitations/:invitationId', (req, res, next) =>
+  applicationController.revokeInvitation(req, res, next),
+);
+
 // Redirect URI routes (ALE-BE-026)
 router.get('/:applicationId/redirect-uris', (req, res, next) =>
   applicationController.listRedirectUris(req, res, next),

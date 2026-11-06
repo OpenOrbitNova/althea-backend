@@ -165,3 +165,4 @@ export const generalRateLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   max: 100, // 100 requests per minute for general APIs
 });
+

@@ -6,6 +6,7 @@ export * from './rate-limit.middleware';
 export * from './cors.middleware';
 export * from './security-headers.middleware';
 export * from './token-auth.middleware';
+export * from './application-token.middleware';
 export * from './authorization.middleware';
 export {
   requireOrganizationPermission,

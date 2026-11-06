@@ -2,6 +2,12 @@ import { Schema, model, Document, Types } from 'mongoose';
 
 export type ApplicationStatus = 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED' | 'REVOKED';
 export type AuthMethod = 'PASSWORD' | 'GOOGLE' | 'GITHUB';
+export type ApplicationAccessPolicyType = 'PUBLIC' | 'INVITE_ONLY' | 'DOMAIN_RESTRICTED';
+
+export interface IApplicationAccessPolicy {
+  type: ApplicationAccessPolicyType;
+  allowedDomains?: string[];
+}
 
 export interface IApplication {
   _id: Types.ObjectId;
@@ -14,6 +20,7 @@ export interface IApplication {
   clientSecretRotatedAt?: Date;
   status: ApplicationStatus;
   authMethods: AuthMethod[];
+  accessPolicy?: IApplicationAccessPolicy;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -69,6 +76,17 @@ const applicationSchema = new Schema<ApplicationDocument>(
       enum: ['PASSWORD', 'GOOGLE', 'GITHUB'],
       default: ['PASSWORD'],
       required: true,
+    },
+    accessPolicy: {
+      type: {
+        type: String,
+        enum: ['PUBLIC', 'INVITE_ONLY', 'DOMAIN_RESTRICTED'],
+        default: 'PUBLIC',
+      },
+      allowedDomains: {
+        type: [String],
+        default: [],
+      },
     },
   },
   {

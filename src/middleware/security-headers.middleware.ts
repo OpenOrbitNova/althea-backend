@@ -44,3 +44,4 @@ export function createSecurityHeadersMiddleware() {
 }
 
 export const securityHeadersMiddleware = createSecurityHeadersMiddleware();
+
