@@ -41,6 +41,13 @@ export function validateCorrelationHeaders(req: Request, res: Response, next: Ne
     (normalizedPath.includes('/auth/') && normalizedPath.endsWith('/callback')) ||
     normalizedPath === '/oauth/token' ||
     normalizedPath === '/api/v1/oauth/token' ||
+    normalizedPath === '/oauth/revoke' ||
+    normalizedPath === '/api/v1/oauth/revoke' ||
+    normalizedPath.endsWith('/revoke') ||
+    normalizedPath === '/oidc/logout' ||
+    normalizedPath === '/oauth/logout' ||
+    normalizedPath === '/api/v1/oidc/logout' ||
+    normalizedPath === '/api/v1/oauth/logout' ||
     normalizedPath.endsWith('/userinfo') ||
     normalizedPath.includes('/.well-known/') ||
     normalizedPath.endsWith('/jwks.json') ||

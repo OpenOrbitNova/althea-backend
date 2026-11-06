@@ -89,11 +89,15 @@ export class AuthController {
   }
 
   /**
-   * POST /api/v1/auth/logout
+   * ALE-BE-057: POST /api/v1/auth/logout
+   * Logs out current session, revokes refresh tokens, and clears authentication cookies.
    */
   async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const sessionId = req.session?.sessionId || req.headers['x-session-id'];
+      const sessionId =
+        req.session?.sessionId ||
+        (typeof req.headers['x-session-id'] === 'string' ? req.headers['x-session-id'] : undefined);
+
       if (typeof sessionId === 'string') {
         await authService.logout(sessionId, req.userId, {
           urc: req.urc,
@@ -103,6 +107,7 @@ export class AuthController {
       }
 
       res.clearCookie('alethia_session');
+      res.clearCookie('refreshToken');
 
       res.status(200).json({
         status: 'success',

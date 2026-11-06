@@ -106,3 +106,4 @@ Authorization Granted
 4. **Prompt Handling**:
    - `prompt=login`: Bypasses existing SSO session, forcing fresh credential entry.
    - `prompt=none`: Requires immediate authorization; if no session exists or user is not authorized, fails immediately with `403 Forbidden (login_required)` without rendering UI.
+

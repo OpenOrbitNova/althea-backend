@@ -8,7 +8,8 @@ export type OAuthErrorCode =
   | 'unsupported_grant_type'
   | 'invalid_scope'
   | 'invalid_token'
-  | 'insufficient_scope';
+  | 'insufficient_scope'
+  | 'invalid_request_uri';
 
 export class OAuthProtocolError extends AppError {
   public readonly oauthError: OAuthErrorCode;

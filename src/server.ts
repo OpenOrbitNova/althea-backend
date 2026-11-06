@@ -20,6 +20,7 @@ import { accountLinkingRoutes } from './modules/identity/routes/account-linking.
 import { organizationRoutes } from './modules/organizations';
 import { applicationRoutes } from './modules/applications';
 import { oauthRoutes } from './modules/oauth';
+import { oidcRoutes } from './modules/oidc/routes/oidc.routes';
 import { wellKnownRoutes } from './modules/signing';
 import { sessionRoutes } from './modules/sessions';
 import { openApiSpec } from './docs/openapi';
@@ -121,6 +122,8 @@ export function createApp(): Application {
   app.use('/api/v1/applications', applicationRoutes);
   app.use('/oauth', oauthRoutes);
   app.use('/api/v1/oauth', oauthRoutes);
+  app.use('/oidc', oidcRoutes);
+  app.use('/api/v1/oidc', oidcRoutes);
 
   // 404 & Error Handling
   app.use(notFoundHandler);

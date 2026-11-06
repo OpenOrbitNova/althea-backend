@@ -1,6 +1,7 @@
 import { User, PasswordCredential } from '../models';
-import { Session } from '../../sessions/models';
+import { Session, ApplicationSession } from '../../sessions/models';
 import { sessionService } from '../../sessions/services';
+import { RefreshToken } from '../../tokens/models/refresh-token.model';
 import { recordAuditEvent } from '../../audit';
 import { hashPassword } from '../../../infrastructure/crypto';
 import {
@@ -8,6 +9,7 @@ import {
   AuthenticationError,
   AuthorizationError,
   ValidationError,
+  ForbiddenError,
 } from '../../../shared/errors';
 import { RegisterInput, LoginInput, registerSchema, loginSchema } from '../dtos/auth.dto';
 import { getLogger } from '../../../config';
@@ -320,21 +322,52 @@ export class AuthService {
   }
 
   /**
-   * Log out from current authenticated session
+   * ALE-BE-057: Log out from current authenticated session.
+   * Terminates the session, invalidates associated refresh-token families,
+   * invalidates application sessions, and creates an audit record.
+   * Idempotent: safe to repeat.
    */
   async logout(sessionId: string, userId?: string, ctx: RequestContext = {}) {
     const logger = getLogger();
-    const session = await Session.findOne({ sessionId, status: 'ACTIVE' });
+    if (!sessionId) {
+      return { success: true };
+    }
 
-    if (session) {
+    const session = await Session.findOne({ sessionId });
+    if (!session) {
+      return { success: true };
+    }
+
+    // Authorization check: if authenticated userId is provided, prevent cross-user session termination
+    if (userId && session.userId && session.userId.toString() !== userId.toString()) {
+      throw new ForbiddenError('Cannot log out a session belonging to another user');
+    }
+
+    if (session.status !== 'REVOKED') {
       session.status = 'REVOKED';
       session.revokedAt = new Date();
       session.revokedReason = 'USER_LOGOUT';
-      await session.save();
+      if (typeof session.save === 'function') {
+        await session.save();
+      }
+
+      // Invalidate associated refresh token families (ALE-BE-057)
+      await RefreshToken.updateMany(
+        { sessionId: session.sessionId, status: { $ne: 'REVOKED' } },
+        { status: 'REVOKED', revokedAt: new Date() },
+      );
+
+      // Invalidate application sessions if bound
+      await ApplicationSession.updateMany(
+        { sessionId: session.sessionId, status: { $ne: 'REVOKED' } },
+        { status: 'REVOKED', revokedAt: new Date(), revokedReason: 'USER_LOGOUT' },
+      );
 
       await recordAuditEvent({
         eventType: 'LOGOUT',
         userId: session.userId,
+        applicationId: session.applicationId,
+        organizationId: session.organizationId,
         urc: ctx.urc,
         ipAddress: ctx.ipAddress,
         userAgent: ctx.userAgent,

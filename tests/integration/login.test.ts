@@ -3,7 +3,8 @@ import request from 'supertest';
 import mongoose from 'mongoose';
 import { createApp } from '../../src/server';
 import { User, PasswordCredential } from '../../src/modules/identity/models';
-import { Session } from '../../src/modules/sessions/models';
+import { Session, ApplicationSession } from '../../src/modules/sessions/models';
+import { RefreshToken } from '../../src/modules/tokens/models/refresh-token.model';
 import { AuditLog } from '../../src/modules/audit/models';
 
 describe('ALE-BE-019: Password Login API (POST /api/v1/auth/login)', () => {
@@ -15,6 +16,8 @@ describe('ALE-BE-019: Password Login API (POST /api/v1/auth/login)', () => {
     vi.restoreAllMocks();
     vi.spyOn(mongoose.connection, 'readyState', 'get').mockReturnValue(1 as unknown as 0);
     vi.spyOn(AuditLog, 'create').mockResolvedValue({} as unknown as InstanceType<typeof AuditLog>);
+    vi.spyOn(RefreshToken, 'updateMany').mockResolvedValue({} as any);
+    vi.spyOn(ApplicationSession, 'updateMany').mockResolvedValue({} as any);
   });
 
   it('should authenticate user with valid credentials, establish session, and audit success', async () => {
@@ -203,6 +206,8 @@ describe('ALE-BE-019 & Session Lifecycle: Authenticated Endpoints', () => {
     vi.restoreAllMocks();
     vi.spyOn(mongoose.connection, 'readyState', 'get').mockReturnValue(1 as unknown as 0);
     vi.spyOn(AuditLog, 'create').mockResolvedValue({} as unknown as InstanceType<typeof AuditLog>);
+    vi.spyOn(RefreshToken, 'updateMany').mockResolvedValue({} as any);
+    vi.spyOn(ApplicationSession, 'updateMany').mockResolvedValue({} as any);
   });
 
   describe('GET /api/v1/auth/me', () => {

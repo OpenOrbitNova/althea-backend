@@ -15,6 +15,7 @@ export interface IRefreshToken {
   expiresAt: Date;
   lastUsedAt?: Date;
   revokedAt?: Date;
+  revokedReason?: string;
   replacedByTokenId?: string;
   familyId: string;
   scopes?: string[];
@@ -86,6 +87,10 @@ const refreshTokenSchema = new Schema<RefreshTokenDocument>(
     },
     revokedAt: {
       type: Date,
+    },
+    revokedReason: {
+      type: String,
+      trim: true,
     },
     replacedByTokenId: {
       type: String,

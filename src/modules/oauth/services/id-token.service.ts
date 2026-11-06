@@ -84,12 +84,17 @@ export class IdTokenService {
   /**
    * Validates and verifies an ID token JWT using asymmetric RS256 signature and JWKS.
    */
-  async verifyIdToken(token: string, expectedClientId?: string): Promise<DecodedIdToken> {
+  async verifyIdToken(
+    token: string,
+    expectedClientId?: string,
+    options?: { clockTolerance?: number },
+  ): Promise<DecodedIdToken> {
     try {
       const { payload } = await signingService.verify(token, {
         issuer: this.getIssuer(),
         audience: expectedClientId,
         allowedAlgorithms: ['RS256'],
+        clockTolerance: options?.clockTolerance,
       });
 
       return {

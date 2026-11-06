@@ -228,7 +228,9 @@ export const openApiSpec = {
     },
     '/api/v1/auth/logout': {
       post: {
-        summary: 'Revoke active user session and clear session cookie',
+        summary: 'ALE-BE-057: Invalidate current server session and cascade revocation',
+        description:
+          'Invalidates current server session, cascades revocation to associated refresh-token families and application sessions, and clears authentication cookies.',
         parameters: [
           { $ref: '#/components/parameters/urcHeader' },
           { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
@@ -648,6 +650,83 @@ export const openApiSpec = {
         },
       },
     },
+    '/oauth/revoke': {
+      post: {
+        summary: 'ALE-BE-058: OAuth 2.0 Token Revocation (RFC 7009)',
+        description:
+          'Revokes an active refresh token and cascades revocation to its entire family. Returns 200 OK for unknown or expired tokens without leaking status.',
+        parameters: [
+          {
+            name: 'Authorization',
+            in: 'header',
+            required: false,
+            schema: { type: 'string', example: 'Basic Y2xpZW50X2lkOmNsaWVudF9zZWNyZXQ=' },
+            description: 'HTTP Basic authentication containing client credentials',
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/x-www-form-urlencoded': {
+              schema: {
+                type: 'object',
+                required: ['token'],
+                properties: {
+                  token: { type: 'string', description: 'The token to revoke' },
+                  token_type_hint: {
+                    type: 'string',
+                    enum: ['refresh_token', 'access_token'],
+                    description: 'Optional hint about the token type',
+                  },
+                  client_id: { type: 'string', description: 'Client ID (if not using Basic auth)' },
+                  client_secret: {
+                    type: 'string',
+                    description: 'Client Secret (if confidential client and not using Basic auth)',
+                  },
+                },
+              },
+            },
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['token'],
+                properties: {
+                  token: { type: 'string', description: 'The token to revoke' },
+                  token_type_hint: {
+                    type: 'string',
+                    enum: ['refresh_token', 'access_token'],
+                    description: 'Optional hint about the token type',
+                  },
+                  client_id: { type: 'string', description: 'Client ID (if not using Basic auth)' },
+                  client_secret: {
+                    type: 'string',
+                    description: 'Client Secret (if confidential client and not using Basic auth)',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Token successfully revoked or nonexistent',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                  },
+                },
+              },
+            },
+          },
+          '400': { description: 'Bad request (missing token parameter)' },
+          '401': { description: 'Invalid client credentials' },
+          '403': { description: 'Unauthorized client (token issued to different client)' },
+        },
+      },
+    },
     '/oauth/userinfo': {
       get: {
         summary: 'ALE-BE-046: OpenID Connect UserInfo endpoint',
@@ -697,6 +776,86 @@ export const openApiSpec = {
               },
             },
           },
+        },
+      },
+    },
+    '/oidc/logout': {
+      get: {
+        summary: 'ALE-BE-059: OpenID Connect RP-Initiated Logout (GET)',
+        description:
+          'Terminates user session, cascades revocation to tokens, and redirects user-agent to registered post_logout_redirect_uri.',
+        parameters: [
+          {
+            name: 'id_token_hint',
+            in: 'query',
+            schema: { type: 'string' },
+            description: 'ID Token previously issued by Alethia',
+          },
+          {
+            name: 'post_logout_redirect_uri',
+            in: 'query',
+            schema: { type: 'string' },
+            description: 'Registered application redirect URI',
+          },
+          {
+            name: 'state',
+            in: 'query',
+            schema: { type: 'string' },
+            description: 'Opaque client state passed back on redirect',
+          },
+          {
+            name: 'client_id',
+            in: 'query',
+            schema: { type: 'string' },
+            description: 'OAuth client identifier',
+          },
+        ],
+        responses: {
+          '200': { description: 'Logged out successfully' },
+          '302': { description: 'Redirect to validated post_logout_redirect_uri' },
+          '400': { description: 'Invalid request or unregistered post_logout_redirect_uri' },
+        },
+      },
+      post: {
+        summary: 'ALE-BE-059: OpenID Connect RP-Initiated Logout (POST)',
+        description:
+          'Terminates user session, cascades revocation to tokens, and redirects user-agent to registered post_logout_redirect_uri.',
+        parameters: [
+          { name: 'id_token_hint', in: 'query', schema: { type: 'string' } },
+          { name: 'post_logout_redirect_uri', in: 'query', schema: { type: 'string' } },
+          { name: 'state', in: 'query', schema: { type: 'string' } },
+          { name: 'client_id', in: 'query', schema: { type: 'string' } },
+        ],
+        requestBody: {
+          content: {
+            'application/x-www-form-urlencoded': {
+              schema: {
+                type: 'object',
+                properties: {
+                  id_token_hint: { type: 'string' },
+                  post_logout_redirect_uri: { type: 'string' },
+                  state: { type: 'string' },
+                  client_id: { type: 'string' },
+                },
+              },
+            },
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  id_token_hint: { type: 'string' },
+                  post_logout_redirect_uri: { type: 'string' },
+                  state: { type: 'string' },
+                  client_id: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Logged out successfully' },
+          '302': { description: 'Redirect to validated post_logout_redirect_uri' },
+          '400': { description: 'Invalid request or unregistered post_logout_redirect_uri' },
         },
       },
     },

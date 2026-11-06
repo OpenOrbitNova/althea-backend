@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { oauthController } from '../controllers/oauth.controller';
 import { tokenController } from '../controllers/token.controller';
+import { revocationController } from '../controllers/revocation.controller';
 import { oidcRoutes } from '../../oidc/routes/oidc.routes';
 
 const router = Router();
@@ -12,7 +13,10 @@ router.post('/authorize', (req, res, next) => oauthController.authorize(req, res
 // OAuth 2.0 / OIDC Token Endpoint (ALE-BE-039)
 router.post('/token', (req, res, next) => tokenController.exchange(req, res, next));
 
-// OpenID Connect UserInfo Endpoint (ALE-BE-046)
+// OAuth 2.0 Token Revocation Endpoint (ALE-BE-058 / RFC 7009)
+router.post('/revoke', (req, res, next) => revocationController.revoke(req, res, next));
+
+// OpenID Connect Endpoints (UserInfo ALE-BE-046 & RP-Initiated Logout ALE-BE-059)
 router.use('/', oidcRoutes);
 
 // Hosted Authorization Transaction Endpoints (ALE-FE-015, ALE-FE-016, ALE-FE-017, ALE-BE-056, ALE-FE-021)
