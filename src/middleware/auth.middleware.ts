@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-namespace */
 import { Request, Response, NextFunction } from 'express';
-import { Session, SessionDocument } from '../modules/sessions/models';
-import { User, UserDocument } from '../modules/identity/models';
+import { SessionDocument } from '../modules/sessions/models';
+import { UserDocument } from '../modules/identity/models';
+import { sessionService } from '../modules/sessions/services';
 import { AuthenticationError } from '../shared/errors';
 
 declare global {
@@ -53,28 +54,14 @@ export async function requireAuth(
       throw new AuthenticationError('Authentication required');
     }
 
-    const session = await Session.findOne({
-      sessionId,
-      status: 'ACTIVE',
-      expiresAt: { $gt: new Date() },
-    });
-
-    if (!session) {
+    const validated = await sessionService.validateSession(sessionId);
+    if (!validated) {
       throw new AuthenticationError('Invalid or expired session');
     }
 
-    const user = await User.findById(session.userId);
-    if (!user || user.status !== 'ACTIVE') {
-      throw new AuthenticationError('User account not found or inactive');
-    }
-
-    // Touch lastActiveAt
-    session.lastActiveAt = new Date();
-    await session.save();
-
-    req.userId = user._id.toString();
-    req.user = user;
-    req.session = session;
+    req.userId = validated.user._id.toString();
+    req.user = validated.user;
+    req.session = validated.session;
 
     next();
   } catch (error) {

@@ -1,8 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
 import { Types } from 'mongoose';
 import { oauthService } from '../services/oauth.service';
-import { Session } from '../../sessions/models';
+import { sessionService } from '../../sessions/services';
 import { extractSessionId } from '../../../middleware/auth.middleware';
+import { AuthenticationError } from '../../../shared/errors';
 
 export class OAuthController {
   /**
@@ -19,22 +20,18 @@ export class OAuthController {
       const code_challenge = (req.query.code_challenge || req.body?.code_challenge) as string | undefined;
       const code_challenge_method = (req.query.code_challenge_method || req.body?.code_challenge_method) as string | undefined;
       const nonce = (req.query.nonce || req.body?.nonce) as string | undefined;
+      const prompt = (req.query.prompt || req.body?.prompt) as string | undefined;
 
-      // Check existing session from cookie or header
+      // Check existing session from cookie or header (ALE-BE-055 & ALE-BE-056)
       let userSession: { userId: Types.ObjectId; sessionId: string } | undefined;
       const sessionId = extractSessionId(req);
 
       if (sessionId) {
-        const session = await Session.findOne({
-          sessionId,
-          status: 'ACTIVE',
-          expiresAt: { $gt: new Date() },
-        });
-
-        if (session) {
+        const validated = await sessionService.validateSession(sessionId);
+        if (validated) {
           userSession = {
-            userId: session.userId,
-            sessionId: session.sessionId,
+            userId: validated.user._id,
+            sessionId: validated.session.sessionId,
           };
         }
       }
@@ -49,6 +46,7 @@ export class OAuthController {
           code_challenge,
           code_challenge_method,
           nonce,
+          prompt,
         },
         userSession,
       );
@@ -108,11 +106,40 @@ export class OAuthController {
   async getTransactionDetails(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { transactionId } = req.params;
-      const details = await oauthService.getHostedTransactionDetails(transactionId);
+      const sessionId = extractSessionId(req);
+      const details = await oauthService.getHostedTransactionDetails(transactionId, sessionId || undefined);
 
       res.status(200).json({
         status: 'success',
         data: details,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * ALE-FE-021 & ALE-BE-056: POST /api/v1/oauth/transactions/:transactionId/continue
+   * Completes authorization using existing authenticated Alethia browser session.
+   */
+  async continueHostedTransaction(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { transactionId } = req.params;
+      const sessionId = extractSessionId(req);
+      if (!sessionId) {
+        throw new AuthenticationError('Active session is required to continue authorization');
+      }
+
+      const result = await oauthService.continueHostedTransaction(transactionId, sessionId, {
+        urc: req.urc,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      res.status(200).json({
+        status: 'success',
+        message: 'Authorization continued via SSO',
+        data: result,
       });
     } catch (error) {
       next(error);

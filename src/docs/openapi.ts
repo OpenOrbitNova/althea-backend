@@ -783,6 +783,59 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/v1/oauth/transactions/{transactionId}/continue': {
+      post: {
+        summary: 'ALE-BE-056 & ALE-FE-021: Complete authorization using authenticated Alethia SSO session',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'transactionId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Unique authorization transaction ID',
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Authorization continued via SSO; code minted and callback URL provided',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        code: { type: 'string' },
+                        state: { type: 'string' },
+                        redirectUri: { type: 'string' },
+                        user: {
+                          type: 'object',
+                          properties: {
+                            id: { type: 'string' },
+                            email: { type: 'string' },
+                            displayName: { type: 'string' },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Cross-tenant access denied or unauthorized user' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+          '409': { description: 'Transaction already completed' },
+        },
+      },
+    },
     '/api/v1/oauth/transactions/{transactionId}/complete': {
       post: {
         summary: 'ALE-BE-038: Complete authorized transaction and issue authorization code',

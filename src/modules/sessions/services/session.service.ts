@@ -3,7 +3,7 @@ import { Types } from 'mongoose';
 import { Session, SessionDocument } from '../models/session.model';
 import { ApplicationSession } from '../models/application-session.model';
 import { RefreshToken } from '../../tokens/models/refresh-token.model';
-import { User } from '../../identity/models';
+import { User, UserDocument } from '../../identity/models';
 import { AuditLog } from '../../audit/models';
 import { getConfig, getLogger } from '../../../config';
 import { AuthorizationError, NotFoundError } from '../../../shared/errors';
@@ -12,7 +12,7 @@ import { parseUserAgent, ParsedDeviceInfo } from '../../../shared/utils/user-age
 
 export interface CreateSessionParams {
   userId: string | Types.ObjectId;
-  user?: any;
+  user?: UserDocument;
   applicationId?: string | Types.ObjectId;
   organizationId?: string | Types.ObjectId;
   ipAddress?: string;
@@ -113,6 +113,40 @@ export class SessionService {
     );
 
     return session;
+  }
+
+  /**
+   * ALE-BE-055: Centralized session validation for browser authentication & SSO.
+   * Validates that the session is active, not expired, and the user account is active.
+   * Updates lastActiveAt timestamp to maintain idle activity tracking.
+   */
+  async validateSession(sessionId: string): Promise<{ session: SessionDocument; user: UserDocument } | null> {
+    if (!sessionId || typeof sessionId !== 'string') {
+      return null;
+    }
+
+    const session = await Session.findOne({
+      sessionId: sessionId.trim(),
+      status: 'ACTIVE',
+      expiresAt: { $gt: new Date() },
+    });
+
+    if (!session) {
+      return null;
+    }
+
+    const user = await User.findById(session.userId);
+    if (!user || user.status !== 'ACTIVE') {
+      return null;
+    }
+
+    // Touch lastActiveAt for session activity tracking
+    session.lastActiveAt = new Date();
+    if (typeof session.save === 'function') {
+      await session.save();
+    }
+
+    return { session, user };
   }
 
   /**

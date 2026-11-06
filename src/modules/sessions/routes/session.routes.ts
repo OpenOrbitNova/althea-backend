@@ -12,3 +12,4 @@ router.delete('/:sessionId', (req, res, next) => sessionController.revokeSession
 router.post('/revoke-all', (req, res, next) => sessionController.revokeAllSessions(req, res).catch(next));
 
 export { router as sessionRoutes };
+

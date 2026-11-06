@@ -15,12 +15,15 @@ router.post('/token', (req, res, next) => tokenController.exchange(req, res, nex
 // OpenID Connect UserInfo Endpoint (ALE-BE-046)
 router.use('/', oidcRoutes);
 
-// Hosted Authorization Transaction Endpoints (ALE-FE-015, ALE-FE-016, ALE-FE-017)
+// Hosted Authorization Transaction Endpoints (ALE-FE-015, ALE-FE-016, ALE-FE-017, ALE-BE-056, ALE-FE-021)
 router.get('/transactions/:transactionId', (req, res, next) =>
   oauthController.getTransactionDetails(req, res, next),
 );
 router.post('/transactions/:transactionId/authenticate', (req, res, next) =>
   oauthController.authenticateHostedTransaction(req, res, next),
+);
+router.post('/transactions/:transactionId/continue', (req, res, next) =>
+  oauthController.continueHostedTransaction(req, res, next),
 );
 router.post('/transactions/:transactionId/complete', (req, res, next) =>
   oauthController.completeAuthorization(req, res, next),

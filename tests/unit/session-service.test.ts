@@ -264,4 +264,58 @@ describe('Epic 18: Session Service Unit Tests (ALE-BE-051 to ALE-BE-054)', () =>
       );
     });
   });
+
+  describe('ALE-BE-055: Centralized Session Validation (validateSession)', () => {
+    it('returns session and user for valid active session and touches lastActiveAt', async () => {
+      const mockSessionDoc = {
+        sessionId: 'ses_valid_123',
+        userId,
+        status: 'ACTIVE',
+        expiresAt: new Date(Date.now() + 86400000),
+        lastActiveAt: new Date(Date.now() - 3600000),
+        save: vi.fn().mockResolvedValue(true),
+      };
+      vi.spyOn(Session, 'findOne').mockResolvedValue(mockSessionDoc as any);
+      vi.spyOn(User, 'findById').mockResolvedValue(mockUser as any);
+
+      const result = await sessionService.validateSession('ses_valid_123');
+
+      expect(result).not.toBeNull();
+      expect(result?.session.sessionId).toBe('ses_valid_123');
+      expect(result?.user.email).toBe('user@example.com');
+      expect(mockSessionDoc.save).toHaveBeenCalled();
+    });
+
+    it('returns null for non-existent session', async () => {
+      vi.spyOn(Session, 'findOne').mockResolvedValue(null);
+
+      const result = await sessionService.validateSession('ses_non_existent');
+
+      expect(result).toBeNull();
+    });
+
+    it('returns null for empty or invalid session ID input', async () => {
+      const result = await sessionService.validateSession('');
+      expect(result).toBeNull();
+    });
+
+    it('returns null when user is inactive or deleted', async () => {
+      const mockSessionDoc = {
+        sessionId: 'ses_inactive_user',
+        userId,
+        status: 'ACTIVE',
+        expiresAt: new Date(Date.now() + 86400000),
+      };
+      vi.spyOn(Session, 'findOne').mockResolvedValue(mockSessionDoc as any);
+      vi.spyOn(User, 'findById').mockResolvedValue({
+        _id: userId,
+        status: 'SUSPENDED',
+      } as any);
+
+      const result = await sessionService.validateSession('ses_inactive_user');
+
+      expect(result).toBeNull();
+    });
+  });
 });
+

@@ -76,3 +76,4 @@ All session lifecycle actions emit auditable events:
 - `SESSION_CREATED`: On login (Password, Google, GitHub, SSO).
 - `SESSION_REVOKED`: When an individual session is terminated.
 - `ALL_SESSIONS_REVOKED`: When all active sessions are terminated.
+
