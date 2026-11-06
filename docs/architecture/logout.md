@@ -115,3 +115,4 @@ Alethia advertises token revocation and OIDC RP-initiated logout in its OpenID C
   "end_session_endpoint": "https://auth.alethia.com/oidc/logout"
 }
 ```
+

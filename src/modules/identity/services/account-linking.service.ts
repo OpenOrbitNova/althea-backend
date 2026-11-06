@@ -8,6 +8,7 @@ import { AuditLog } from '../../audit/models';
 import {
   NotFoundError,
   ValidationError,
+  ForbiddenError,
 } from '../../../shared/errors';
 import { getLogger } from '../../../config';
 import { RequestContext } from '../../providers/types';
@@ -19,6 +20,7 @@ export interface ConnectedIdentitiesResult {
     provider: string;
     providerEmail?: string;
     linkedAt: Date;
+    lastUsedAt?: Date;
   }[];
 }
 
@@ -46,6 +48,7 @@ export class AccountLinkingService {
         provider: identity.provider,
         providerEmail: identity.providerEmail,
         linkedAt: identity.createdAt,
+        lastUsedAt: identity.updatedAt || identity.createdAt,
       })),
     };
   }
@@ -62,17 +65,18 @@ export class AccountLinkingService {
   }
 
   /**
-   * WILD-012: Safely unlinks an external provider identity from the global Alethia user account.
+   * WILD-012 & ALE-BE-061: Safely unlinks an external provider identity from the global Alethia user account.
    * Safety Invariant: User CANNOT remove their final usable authentication method without establishing another method.
+   * Ownership Invariant: User CANNOT remove an identity belonging to another user.
    */
   async unlinkProvider(
     userId: string | Types.ObjectId,
-    provider: string,
+    providerOrId: string,
     ctx: RequestContext = {},
   ): Promise<void> {
     const logger = getLogger();
     const userObjectId = typeof userId === 'string' ? new Types.ObjectId(userId) : userId;
-    const normalizedProvider = provider.trim().toUpperCase();
+    const trimmedInput = providerOrId.trim();
 
     const user = await User.findById(userObjectId);
     if (!user) {
@@ -84,12 +88,29 @@ export class AccountLinkingService {
       ExternalIdentity.find({ userId: userObjectId }),
     ]);
 
-    const targetIdentity = externalIdentities.find(
-      (ident) => ident.provider === normalizedProvider,
-    );
+    const isObjectId = Types.ObjectId.isValid(trimmedInput) && trimmedInput.length === 24;
+    let targetIdentity: ExternalIdentityDocument | undefined;
 
-    if (!targetIdentity) {
-      throw new NotFoundError(`No connected ${normalizedProvider} account found for this user`);
+    if (isObjectId) {
+      targetIdentity = externalIdentities.find(
+        (ident) => ident._id.toString() === trimmedInput,
+      );
+      if (!targetIdentity) {
+        // Enforce ownership: check if the identity exists for another user
+        const foreignIdentity = await ExternalIdentity.findById(trimmedInput);
+        if (foreignIdentity) {
+          throw new ForbiddenError('Cannot disconnect an identity belonging to another user');
+        }
+        throw new NotFoundError('Connected account identity not found');
+      }
+    } else {
+      const normalizedProvider = trimmedInput.toUpperCase();
+      targetIdentity = externalIdentities.find(
+        (ident) => ident.provider === normalizedProvider,
+      );
+      if (!targetIdentity) {
+        throw new NotFoundError(`No connected ${normalizedProvider} account found for this user`);
+      }
     }
 
     // Safety Invariant check: Cannot unlink last auth method
@@ -98,7 +119,7 @@ export class AccountLinkingService {
 
     if (!hasPassword && !hasOtherProviders) {
       logger.warn(
-        { userId: userObjectId, provider: normalizedProvider },
+        { userId: userObjectId, provider: targetIdentity.provider },
         '[AccountLinkingService] Unlink rejected: Cannot remove sole authentication method',
       );
       throw new ValidationError(
@@ -120,13 +141,13 @@ export class AccountLinkingService {
       userAgent: ctx.userAgent,
       status: 'SUCCESS',
       metadata: {
-        provider: normalizedProvider,
+        provider: targetIdentity.provider,
         providerUserId: targetIdentity.providerUserId,
       },
     });
 
     logger.info(
-      { userId: userObjectId, provider: normalizedProvider },
+      { userId: userObjectId, provider: targetIdentity.provider },
       '[AccountLinkingService] External provider unlinked successfully',
     );
   }

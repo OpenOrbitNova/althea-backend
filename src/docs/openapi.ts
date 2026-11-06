@@ -412,6 +412,158 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/v1/users/me/login-history': {
+      get: {
+        summary: 'ALE-BE-060: Retrieve User Login History',
+        description: 'Retrieves sanitized, paginated login and authentication history for the authenticated user.',
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        parameters: [
+          {
+            name: 'page',
+            in: 'query',
+            schema: { type: 'integer', default: 1 },
+            description: 'Page number',
+          },
+          {
+            name: 'limit',
+            in: 'query',
+            schema: { type: 'integer', default: 25 },
+            description: 'Items per page (max 100)',
+          },
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        responses: {
+          '200': {
+            description: 'Login history returned successfully',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          id: { type: 'string' },
+                          timestamp: { type: 'string', format: 'date-time' },
+                          status: { type: 'string', enum: ['SUCCESS', 'FAILURE'] },
+                          authenticationMethod: { type: 'string', example: 'PASSWORD' },
+                          ipAddress: { type: 'string', example: '127.0.0.1' },
+                          userAgent: { type: 'string', example: 'Chrome' },
+                          device: { type: 'string', example: 'Chrome on macOS' },
+                          application: {
+                            type: 'object',
+                            properties: {
+                              id: { type: 'string' },
+                              name: { type: 'string' },
+                            },
+                          },
+                        },
+                      },
+                    },
+                    pagination: {
+                      type: 'object',
+                      properties: {
+                        page: { type: 'integer', example: 1 },
+                        limit: { type: 'integer', example: 25 },
+                        total: { type: 'integer', example: 1 },
+                        totalPages: { type: 'integer', example: 1 },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+        },
+      },
+    },
+    '/api/v1/users/me/identities': {
+      get: {
+        summary: 'ALE-BE-061: List Connected Authentication Identities',
+        description: 'Returns safe metadata about external identities connected to the authenticated user.',
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        responses: {
+          '200': {
+            description: 'Connected identities returned successfully',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          id: { type: 'string', example: '672b1234567890abcdef1234' },
+                          provider: { type: 'string', example: 'GOOGLE' },
+                          email: { type: 'string', example: 'user@gmail.com' },
+                          connectedAt: { type: 'string', format: 'date-time' },
+                          lastUsedAt: { type: 'string', format: 'date-time' },
+                        },
+                      },
+                    },
+                    hasPassword: { type: 'boolean', example: true },
+                  },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+        },
+      },
+    },
+    '/api/v1/users/me/identities/{identityId}': {
+      delete: {
+        summary: 'ALE-BE-061: Disconnect External Identity',
+        description: 'Disconnects an external identity. Rejects if this is the user sole authentication method.',
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        parameters: [
+          {
+            name: 'identityId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Identity ID or provider name (e.g. google, github)',
+          },
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        responses: {
+          '200': {
+            description: 'Identity successfully disconnected',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    message: { type: 'string', example: 'Account identity successfully disconnected' },
+                  },
+                },
+              },
+            },
+          },
+          '400': { description: 'Cannot remove sole authentication method' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Cannot disconnect an identity belonging to another user' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
     '/.well-known/jwks.json': {
       get: {
         summary: 'ALE-BE-044: JSON Web Key Set (JWKS) endpoint',
@@ -1635,6 +1787,77 @@ export const openApiSpec = {
           '200': { description: 'Application deactivated successfully' },
           '401': { $ref: '#/components/responses/AuthenticationError' },
           '403': { description: 'Forbidden' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
+    '/api/v1/applications/{applicationId}/users': {
+      get: {
+        summary: 'ALE-BE-062: Application User Discovery',
+        description: 'Retrieves canonical users who have accessed the application. Requires organization admin or developer permissions.',
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        parameters: [
+          {
+            name: 'applicationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Application identifier',
+          },
+          {
+            name: 'page',
+            in: 'query',
+            schema: { type: 'integer', default: 1 },
+          },
+          {
+            name: 'limit',
+            in: 'query',
+            schema: { type: 'integer', default: 20 },
+          },
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        responses: {
+          '200': {
+            description: 'Application users retrieved successfully',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          userId: { type: 'string' },
+                          email: { type: 'string' },
+                          displayName: { type: 'string' },
+                          status: { type: 'string' },
+                          firstLoginAt: { type: 'string', format: 'date-time' },
+                          lastLoginAt: { type: 'string', format: 'date-time' },
+                          activeSessionCount: { type: 'integer' },
+                        },
+                      },
+                    },
+                    pagination: {
+                      type: 'object',
+                      properties: {
+                        page: { type: 'integer', example: 1 },
+                        limit: { type: 'integer', example: 20 },
+                        total: { type: 'integer', example: 1 },
+                        totalPages: { type: 'integer', example: 1 },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden - User does not belong to application organization' },
           '404': { $ref: '#/components/responses/NotFoundError' },
         },
       },

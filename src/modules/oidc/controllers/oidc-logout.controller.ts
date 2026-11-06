@@ -79,3 +79,4 @@ export class OidcLogoutController {
 }
 
 export const oidcLogoutController = new OidcLogoutController();
+

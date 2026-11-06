@@ -23,6 +23,7 @@ import { oauthRoutes } from './modules/oauth';
 import { oidcRoutes } from './modules/oidc/routes/oidc.routes';
 import { wellKnownRoutes } from './modules/signing';
 import { sessionRoutes } from './modules/sessions';
+import { loginHistoryRoutes } from './modules/audit';
 import { openApiSpec } from './docs/openapi';
 
 export function createApp(): Application {
@@ -118,6 +119,7 @@ export function createApp(): Application {
   app.use('/api/v1/auth', authRoutes);
   app.use('/api/v1/users/me/identities', accountLinkingRoutes);
   app.use('/api/v1/users/me/sessions', sessionRoutes);
+  app.use('/api/v1/users/me/login-history', loginHistoryRoutes);
   app.use('/api/v1/organizations', organizationRoutes);
   app.use('/api/v1/applications', applicationRoutes);
   app.use('/oauth', oauthRoutes);

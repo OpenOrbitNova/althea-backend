@@ -8,7 +8,7 @@ router.use(requireAuth);
 
 router.get('/', (req, res, next) => accountLinkingController.getIdentities(req, res, next));
 router.post('/:provider/link', (req, res, next) => accountLinkingController.linkProvider(req, res, next));
-router.delete('/:provider', (req, res, next) => accountLinkingController.unlinkProvider(req, res, next));
+router.delete('/:identityId', (req, res, next) => accountLinkingController.unlinkProvider(req, res, next));
 router.get('/duplicates', (req, res, next) => accountLinkingController.getDuplicates(req, res, next));
 
 export { router as accountLinkingRoutes };

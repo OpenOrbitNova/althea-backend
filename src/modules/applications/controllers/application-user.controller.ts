@@ -6,7 +6,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from '../../../shared/
 
 export class ApplicationUserController {
   private async checkAdminPermission(req: Request, applicationId: string) {
-    const callerId = req.user?.id;
+    const callerId = req.user?.id || req.user?._id?.toString() || req.session?.userId?.toString();
     if (!callerId) {
       throw new ForbiddenError('Authentication required');
     }
@@ -45,7 +45,11 @@ export class ApplicationUserController {
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
 
       const result = await applicationAccessService.getApplicationUsers(applicationId, { page, limit });
-      res.status(200).json({ status: 'success', data: result });
+      res.status(200).json({
+        status: 'success',
+        data: result.users,
+        pagination: result.pagination,
+      });
     } catch (err) {
       next(err);
     }

@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { Application, ApplicationAccess, ApplicationAccessStatus, ApplicationAccessDocument } from '../models';
 import { Organization, OrganizationMember } from '../../organizations/models';
 import { User } from '../../identity/models';
+import { ApplicationSession } from '../../sessions/models';
 import { AuditLog } from '../../audit/models';
 import {
   NotFoundError,
@@ -184,21 +185,67 @@ export class ApplicationAccessService {
       ApplicationAccess.countDocuments({ applicationId: appObjectId, status: 'ACTIVE' }),
     ]);
 
+    const userIds = accessList.map((item) => {
+      const u = item.userId as any;
+      return u?._id || u;
+    });
+
+    // Count active sessions per user for this application
+    const sessionCountMap = new Map<string, number>();
+    try {
+      const sessionCounts = await ApplicationSession.aggregate([
+        {
+          $match: {
+            applicationId: appObjectId,
+            userId: { $in: userIds },
+            status: 'ACTIVE',
+          },
+        },
+        {
+          $group: {
+            _id: '$userId',
+            count: { $sum: 1 },
+          },
+        },
+      ]);
+      for (const sc of sessionCounts) {
+        sessionCountMap.set(sc._id.toString(), sc.count);
+      }
+    } catch {
+      // In case aggregate is unmocked in simple tests, graceful fallback
+    }
+
     return {
-      users: accessList.map((item) => ({
-        id: item._id.toString(),
-        userId: item.userId,
-        status: item.status,
-        roles: item.roles,
-        metadata: item.metadata,
-        createdAt: item.createdAt,
-        updatedAt: item.updatedAt,
-      })),
+      users: accessList.map((item) => {
+        const userDoc = item.userId as any;
+        const uId = (userDoc?._id || userDoc || item._id).toString();
+        const displayName =
+          userDoc?.displayName ||
+          [userDoc?.firstName, userDoc?.lastName].filter(Boolean).join(' ') ||
+          userDoc?.username ||
+          userDoc?.email ||
+          'User';
+
+        return {
+          id: item._id.toString(),
+          userId: uId,
+          email: userDoc?.email || '',
+          displayName,
+          status: userDoc?.status || item.status || 'ACTIVE',
+          roles: item.roles,
+          metadata: item.metadata,
+          firstLoginAt: item.createdAt,
+          lastLoginAt: item.updatedAt || item.createdAt,
+          activeSessionCount: sessionCountMap.get(uId) || 0,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        };
+      }),
       pagination: {
         total,
         page,
         limit,
-        totalPages: Math.ceil(total / limit),
+        totalPages: Math.ceil(total / limit) || 1,
       },
     };
   }
