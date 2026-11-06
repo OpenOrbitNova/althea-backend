@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { v4 as uuidv4 } from 'uuid';
 
 /* eslint-disable @typescript-eslint/no-namespace */
 declare global {
@@ -28,12 +29,39 @@ export function validateCorrelationHeaders(req: Request, res: Response, next: Ne
     return next();
   }
 
-  const errors: string[] = [];
-
   const urcHeader = req.headers['urc'];
   const uniqueReferenceCodeHeader = req.headers['unique-reference-code'];
   const clientTimestampHeader =
     req.headers['clienttimestamp'] ?? req.headers['clienttimestamp'.toLowerCase()];
+
+  // External OAuth callbacks (e.g., GitHub, Google) are browser navigations redirected from 3rd-party identity providers
+  // and cannot contain internal correlation headers. Auto-generate or populate correlation metadata.
+  const normalizedPath = (req.originalUrl || req.path || '').split('?')[0];
+  const isOAuthCallback =
+    normalizedPath.includes('/auth/') && normalizedPath.endsWith('/callback');
+
+  if (isOAuthCallback) {
+    const urc =
+      typeof urcHeader === 'string' && UUID_V4_REGEX.test(urcHeader.trim())
+        ? urcHeader.trim()
+        : uuidv4();
+    const clientTimestamp =
+      typeof clientTimestampHeader === 'string' &&
+      THIRTEEN_DIGIT_REGEX.test(clientTimestampHeader.trim())
+        ? Number(clientTimestampHeader.trim())
+        : Date.now();
+
+    req.urc = urc;
+    req.uniqueReferenceCode = urc;
+    req.clientTimestamp = clientTimestamp;
+
+    res.setHeader('urc', urc);
+    res.setHeader('unique-reference-code', urc);
+
+    return next();
+  }
+
+  const errors: string[] = [];
 
   // Validate urc
   const urc =
