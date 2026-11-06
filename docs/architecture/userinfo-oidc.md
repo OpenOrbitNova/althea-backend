@@ -53,3 +53,4 @@ Authorization: Bearer <access_token>
 | `picture` | `profile` | string (URL) | Avatar URL |
 | `email` | `email` | string | User's primary email |
 | `email_verified` | `email` | boolean | Verification status of primary email |
+

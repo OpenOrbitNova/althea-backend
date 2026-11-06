@@ -20,6 +20,9 @@ export class TokenController {
         redirect_uri: body.redirect_uri,
         client_id: body.client_id,
         code_verifier: body.code_verifier,
+        refresh_token: body.refresh_token,
+        scope: body.scope,
+        client_secret: body.client_secret,
       };
 
       // 2. Support client_id via HTTP Basic Authentication (RFC 6749 Section 2.3.1)
@@ -44,6 +47,9 @@ export class TokenController {
       }
       if (!params.redirect_uri && req.query.redirect_uri) {
         params.redirect_uri = req.query.redirect_uri as string;
+      }
+      if (!params.refresh_token && req.query.refresh_token) {
+        params.refresh_token = req.query.refresh_token as string;
       }
 
       const result = await oauthTokenService.exchangeToken(params, {

@@ -44,6 +44,7 @@ const environmentSchema = z
     MONGODB_RETRY_INTERVAL_MS: z.coerce.number().int().min(100).default(1000),
     MONGODB_AUTO_INDEX: z.coerce.boolean().optional(),
     OAUTH_CODE_TTL_SECONDS: z.coerce.number().int().min(10).max(600).default(60),
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   })
   .transform((raw) => {
     const appEnv = raw.APP_ENV ?? raw.NODE_ENV ?? 'development';
@@ -71,6 +72,7 @@ const environmentSchema = z
       CORS_ORIGINS: origins,
       LOG_LEVEL: raw.LOG_LEVEL,
       OAUTH_CODE_TTL_SECONDS: raw.OAUTH_CODE_TTL_SECONDS,
+      REFRESH_TOKEN_TTL_DAYS: raw.REFRESH_TOKEN_TTL_DAYS,
       isProduction: isProd,
       isDevelopment: appEnv === 'development',
       isTest: appEnv === 'test',

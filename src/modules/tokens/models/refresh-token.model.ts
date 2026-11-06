@@ -1,6 +1,6 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
-export type RefreshTokenStatus = 'ACTIVE' | 'USED' | 'REVOKED';
+export type RefreshTokenStatus = 'ACTIVE' | 'USED' | 'REVOKED' | 'EXPIRED';
 
 export interface IRefreshToken {
   _id: Types.ObjectId;
@@ -17,7 +17,11 @@ export interface IRefreshToken {
   revokedAt?: Date;
   replacedByTokenId?: string;
   familyId: string;
+  scopes?: string[];
   createdAt: Date;
+  updatedAt?: Date;
+  isExpired(): boolean;
+  isConsumed(): boolean;
 }
 
 export type RefreshTokenDocument = IRefreshToken & Document<Types.ObjectId>;
@@ -62,7 +66,7 @@ const refreshTokenSchema = new Schema<RefreshTokenDocument>(
     },
     status: {
       type: String,
-      enum: ['ACTIVE', 'USED', 'REVOKED'],
+      enum: ['ACTIVE', 'USED', 'REVOKED', 'EXPIRED'],
       default: 'ACTIVE',
       required: true,
       index: true,
@@ -93,21 +97,28 @@ const refreshTokenSchema = new Schema<RefreshTokenDocument>(
       index: true,
       trim: true,
     },
-    createdAt: {
-      type: Date,
-      default: Date.now,
-      required: true,
+    scopes: {
+      type: [String],
+      default: [],
     },
   },
   {
-    timestamps: { createdAt: true, updatedAt: false },
+    timestamps: true,
     collection: 'refresh_tokens',
   },
 );
 
-// Indexes for rotation and session lifecycle queries
+refreshTokenSchema.methods.isExpired = function (): boolean {
+  return this.status === 'EXPIRED' || this.expiresAt.getTime() < Date.now();
+};
+
+refreshTokenSchema.methods.isConsumed = function (): boolean {
+  return this.status === 'USED';
+};
+
+// Compound Indexes for rotation, session lifecycle, and lookup patterns
+refreshTokenSchema.index({ tokenHash: 1, status: 1 });
 refreshTokenSchema.index({ familyId: 1, status: 1 });
 refreshTokenSchema.index({ userId: 1, applicationId: 1 });
 
 export const RefreshToken = model<RefreshTokenDocument>('RefreshToken', refreshTokenSchema);
-

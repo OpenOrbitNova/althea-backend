@@ -406,33 +406,40 @@ export const openApiSpec = {
     },
     '/oauth/token': {
       post: {
-        summary: 'ALE-BE-039: OAuth 2.0 / OpenID Connect Token Endpoint',
+        summary: 'ALE-BE-039 & ALE-BE-048: OAuth 2.0 / OpenID Connect Token Endpoint',
+        description: 'Exchanges an authorization code or refresh token for access token, ID token, and rotated refresh token.',
         requestBody: {
           required: true,
           content: {
             'application/x-www-form-urlencoded': {
               schema: {
                 type: 'object',
-                required: ['grant_type', 'code', 'redirect_uri', 'client_id'],
+                required: ['grant_type', 'client_id'],
                 properties: {
-                  grant_type: { type: 'string', example: 'authorization_code' },
+                  grant_type: { type: 'string', enum: ['authorization_code', 'refresh_token'], example: 'authorization_code' },
                   code: { type: 'string', example: 'ac_AbCdEf1234...' },
                   redirect_uri: { type: 'string', example: 'https://client.example.com/callback' },
                   client_id: { type: 'string', example: 'alethia_app_123...' },
+                  client_secret: { type: 'string', example: 'alethia_sec_123...' },
                   code_verifier: { type: 'string', example: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk' },
+                  refresh_token: { type: 'string', example: 'rt_123...' },
+                  scope: { type: 'string', example: 'openid profile email' },
                 },
               },
             },
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['grant_type', 'code', 'redirect_uri', 'client_id'],
+                required: ['grant_type', 'client_id'],
                 properties: {
-                  grant_type: { type: 'string', example: 'authorization_code' },
+                  grant_type: { type: 'string', enum: ['authorization_code', 'refresh_token'], example: 'authorization_code' },
                   code: { type: 'string', example: 'ac_AbCdEf1234...' },
                   redirect_uri: { type: 'string', example: 'https://client.example.com/callback' },
                   client_id: { type: 'string', example: 'alethia_app_123...' },
+                  client_secret: { type: 'string', example: 'alethia_sec_123...' },
                   code_verifier: { type: 'string', example: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk' },
+                  refresh_token: { type: 'string', example: 'rt_123...' },
+                  scope: { type: 'string', example: 'openid profile email' },
                 },
               },
             },

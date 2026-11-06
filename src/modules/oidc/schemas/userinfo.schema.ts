@@ -12,3 +12,4 @@ export const userInfoClaimsSchema = z.object({
 });
 
 export type UserInfoClaimsSchema = z.infer<typeof userInfoClaimsSchema>;
+

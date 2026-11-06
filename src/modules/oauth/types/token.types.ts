@@ -7,6 +7,9 @@ export interface TokenRequestParams {
   redirect_uri?: string;
   client_id?: string;
   code_verifier?: string;
+  refresh_token?: string;
+  scope?: string;
+  client_secret?: string;
 }
 
 export interface TokenResponseDto {

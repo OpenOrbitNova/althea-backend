@@ -2,32 +2,45 @@ import crypto from 'crypto';
 import { Application } from '../../applications/models';
 import { Organization } from '../../organizations/models';
 import { User } from '../../identity/models';
+import { Session, ApplicationSession } from '../../sessions/models';
+import { RefreshToken } from '../../tokens/models/refresh-token.model';
 import { OAuthTransaction } from '../models/oauth-transaction.model';
 import { authorizationCodeService } from './authorization-code.service';
 import { accessTokenService } from './access-token.service';
 import { idTokenService } from './id-token.service';
 import { tokenService } from '../../tokens/services/token.service';
-import { TokenRequestValidator } from '../validators/token-request.validator';
+import { TokenRequestValidator, ValidatedTokenRequest } from '../validators/token-request.validator';
 import { TokenRequestParams, TokenResponseDto } from '../types/token.types';
 import { OAuthProtocolError } from '../errors/oauth-protocol.error';
 import { AuditLog } from '../../audit/models';
 import { getLogger } from '../../../config';
 import { RequestContext } from '../../providers/types';
+import { verifyPassword } from '../../../infrastructure/crypto';
 
 export class OAuthTokenService {
   /**
-   * ALE-BE-039 & ALE-BE-042: Exchange authorization code for access, ID, and refresh tokens.
+   * ALE-BE-039 & ALE-BE-042: Exchange authorization code or refresh token for tokens.
    */
   async exchangeToken(
     params: TokenRequestParams,
     ctx: RequestContext = {},
   ): Promise<TokenResponseDto> {
-    const logger = getLogger();
-
-    // 1. Validate request parameters
     const validated = TokenRequestValidator.validate(params);
 
-    // 2. Validate client application
+    if (validated.grantType === 'refresh_token') {
+      return this.handleRefreshTokenGrant(validated, ctx);
+    }
+
+    return this.handleAuthorizationCodeGrant(validated, ctx);
+  }
+
+  private async handleAuthorizationCodeGrant(
+    validated: Extract<ValidatedTokenRequest, { grantType: 'authorization_code' }>,
+    ctx: RequestContext,
+  ): Promise<TokenResponseDto> {
+    const logger = getLogger();
+
+    // 1. Validate client application
     const app = await Application.findOne({ clientId: validated.clientId });
     if (!app || app.status === 'DEACTIVATED') {
       logger.warn({ clientId: validated.clientId }, '[OAuthTokenService] Client not found or deactivated');
@@ -39,14 +52,14 @@ export class OAuthTokenService {
       throw new OAuthProtocolError('unauthorized_client', `Application is ${app.status.toLowerCase()}`);
     }
 
-    // 3. Validate tenant organization
+    // 2. Validate tenant organization
     const org = await Organization.findById(app.organizationId);
     if (!org || org.status !== 'ACTIVE') {
       logger.warn({ organizationId: app.organizationId }, '[OAuthTokenService] Organization inactive');
       throw new OAuthProtocolError('unauthorized_client', 'Application belongs to an inactive organization');
     }
 
-    // 4. Validate and atomically consume authorization code
+    // 3. Validate and atomically consume authorization code
     let codeDoc;
     try {
       codeDoc = await authorizationCodeService.validateAndConsumeCode({
@@ -66,14 +79,14 @@ export class OAuthTokenService {
       throw new OAuthProtocolError('invalid_grant', message);
     }
 
-    // 5. Validate associated user status
+    // 4. Validate associated user status
     const user = await User.findById(codeDoc.userId);
     if (!user || user.status !== 'ACTIVE') {
       logger.warn({ userId: codeDoc.userId, status: user?.status }, '[OAuthTokenService] User inactive or disabled');
       throw new OAuthProtocolError('invalid_grant', 'Associated user account is disabled or suspended');
     }
 
-    // 6. Retrieve authorization transaction to extract nonce if present
+    // 5. Retrieve authorization transaction to extract nonce if present
     let nonce: string | undefined;
     if (codeDoc.transactionId) {
       const tx = await OAuthTransaction.findOne({ transactionId: codeDoc.transactionId });
@@ -82,7 +95,7 @@ export class OAuthTokenService {
       }
     }
 
-    // 7. Generate Access Token (ALE-BE-040)
+    // 6. Generate Access Token (ALE-BE-040)
     const { accessToken, expiresIn } = await accessTokenService.generateAccessToken({
       userId: user._id,
       clientId: app.clientId,
@@ -91,7 +104,7 @@ export class OAuthTokenService {
       scopes: codeDoc.scopes,
     });
 
-    // 8. Generate ID Token if scopes include 'openid' (ALE-BE-041)
+    // 7. Generate ID Token if scopes include 'openid' (ALE-BE-041)
     let idToken: string | undefined;
     if (codeDoc.scopes.includes('openid')) {
       idToken = await idTokenService.generateIdToken({
@@ -103,7 +116,7 @@ export class OAuthTokenService {
       });
     }
 
-    // 9. Generate Refresh Token if scopes include 'offline_access'
+    // 8. Generate Refresh Token if scopes include 'offline_access' (ALE-BE-047)
     let rawRefreshToken: string | undefined;
     if (codeDoc.scopes.includes('offline_access')) {
       const refreshResult = await tokenService.issueRefreshToken({
@@ -111,11 +124,12 @@ export class OAuthTokenService {
         applicationId: app._id,
         organizationId: app.organizationId,
         sessionId: codeDoc.sessionId,
+        scopes: codeDoc.scopes,
       });
       rawRefreshToken = refreshResult.rawRefreshToken;
     }
 
-    // 10. Audit log (NEVER log raw tokens or codes)
+    // 9. Audit log (NEVER log raw tokens or codes)
     await AuditLog.create({
       eventId: crypto.randomUUID(),
       eventType: 'TOKEN_ISSUED',
@@ -145,7 +159,7 @@ export class OAuthTokenService {
       '[OAuthTokenService] Tokens issued successfully',
     );
 
-    // 11. Format standards-compliant token response (ALE-BE-042)
+    // 10. Format standards-compliant token response (ALE-BE-042)
     const responseDto: TokenResponseDto = {
       access_token: accessToken,
       token_type: 'Bearer',
@@ -158,6 +172,287 @@ export class OAuthTokenService {
     }
     if (rawRefreshToken) {
       responseDto.refresh_token = rawRefreshToken;
+    }
+
+    return responseDto;
+  }
+
+  private async handleRefreshTokenGrant(
+    validated: Extract<ValidatedTokenRequest, { grantType: 'refresh_token' }>,
+    ctx: RequestContext,
+  ): Promise<TokenResponseDto> {
+    const logger = getLogger();
+
+    // 1. Validate client application
+    const app = await Application.findOne({ clientId: validated.clientId });
+    if (!app || app.status === 'DEACTIVATED') {
+      logger.warn({ clientId: validated.clientId }, '[OAuthTokenService] Client not found or deactivated');
+      throw new OAuthProtocolError('invalid_client', 'Client application not found');
+    }
+
+    if (app.status !== 'ACTIVE') {
+      logger.warn({ clientId: validated.clientId, status: app.status }, '[OAuthTokenService] Application inactive');
+      throw new OAuthProtocolError('unauthorized_client', `Application is ${app.status.toLowerCase()}`);
+    }
+
+    // Validate client secret if provided
+    if (validated.clientSecret) {
+      const isMatch = await verifyPassword(validated.clientSecret, app.clientSecretHash);
+      if (!isMatch) {
+        logger.warn({ clientId: validated.clientId }, '[OAuthTokenService] Client secret verification failed');
+        throw new OAuthProtocolError('invalid_client', 'Invalid client credentials');
+      }
+    }
+
+    // 2. Validate tenant organization
+    const org = await Organization.findById(app.organizationId);
+    if (!org || org.status !== 'ACTIVE') {
+      logger.warn({ organizationId: app.organizationId }, '[OAuthTokenService] Organization inactive');
+      throw new OAuthProtocolError('unauthorized_client', 'Application belongs to an inactive organization');
+    }
+
+    // 3. Lookup refresh token by SHA-256 hash
+    const tokenHash = crypto.createHash('sha256').update(validated.refreshToken).digest('hex');
+    const tokenDoc = await RefreshToken.findOne({ tokenHash });
+    if (!tokenDoc) {
+      logger.warn('[OAuthTokenService] Refresh token not found');
+      throw new OAuthProtocolError('invalid_grant', 'Invalid refresh token');
+    }
+
+    // 4. ALE-BE-050: Reuse Detection / Replay Attack Handling
+    if (tokenDoc.status === 'USED') {
+      logger.warn(
+        { familyId: tokenDoc.familyId, tokenId: tokenDoc.tokenId, userId: tokenDoc.userId },
+        '[OAuthTokenService] Refresh token reuse detected! Invalidating entire family and active session.',
+      );
+
+      // Invalidate entire family immediately
+      await RefreshToken.updateMany(
+        { familyId: tokenDoc.familyId },
+        { status: 'REVOKED', revokedAt: new Date() },
+      );
+
+      // Invalidate associated sessions
+      if (tokenDoc.sessionId) {
+        await Session.updateMany(
+          { sessionId: tokenDoc.sessionId },
+          { status: 'REVOKED', revokedAt: new Date(), revokedReason: 'Refresh token reuse detected' },
+        );
+        await ApplicationSession.updateMany(
+          { sessionId: tokenDoc.sessionId },
+          { status: 'REVOKED', revokedAt: new Date(), revokedReason: 'Refresh token reuse detected' },
+        );
+      }
+
+      // Emit high-priority audit event
+      await AuditLog.create({
+        eventId: crypto.randomUUID(),
+        eventType: 'REFRESH_TOKEN_REUSE_DETECTED',
+        userId: tokenDoc.userId,
+        organizationId: app.organizationId,
+        applicationId: app._id,
+        urc: ctx.urc,
+        ipAddress: ctx.ipAddress,
+        userAgent: ctx.userAgent,
+        status: 'FAILURE',
+        metadata: {
+          clientId: app.clientId,
+          familyId: tokenDoc.familyId,
+          tokenId: tokenDoc.tokenId,
+        },
+      });
+
+      throw new OAuthProtocolError('invalid_grant', 'Refresh token reuse detected. Please re-authenticate.');
+    }
+
+    // 5. Revocation and Expiration checks
+    if (tokenDoc.status === 'REVOKED') {
+      logger.warn({ tokenId: tokenDoc.tokenId }, '[OAuthTokenService] Attempt to use revoked refresh token');
+      throw new OAuthProtocolError('invalid_grant', 'Refresh token has been revoked');
+    }
+
+    if (tokenDoc.isExpired()) {
+      logger.warn({ tokenId: tokenDoc.tokenId }, '[OAuthTokenService] Attempt to use expired refresh token');
+      tokenDoc.status = 'EXPIRED';
+      await tokenDoc.save();
+      throw new OAuthProtocolError('invalid_grant', 'Refresh token has expired');
+    }
+
+    if (tokenDoc.status !== 'ACTIVE') {
+      throw new OAuthProtocolError('invalid_grant', 'Invalid refresh token');
+    }
+
+    // 6. Application and Tenant Isolation checks (WILD-018)
+    if (tokenDoc.applicationId.toString() !== app._id.toString()) {
+      logger.warn(
+        { tokenAppId: tokenDoc.applicationId, reqAppId: app._id },
+        '[OAuthTokenService] Cross-application refresh token exchange rejected',
+      );
+      throw new OAuthProtocolError('invalid_grant', 'Refresh token was not issued for this application');
+    }
+
+    if (tokenDoc.organizationId && tokenDoc.organizationId.toString() !== org._id.toString()) {
+      logger.warn(
+        { tokenOrgId: tokenDoc.organizationId, reqOrgId: org._id },
+        '[OAuthTokenService] Cross-tenant refresh token exchange rejected',
+      );
+      throw new OAuthProtocolError('invalid_grant', 'Refresh token was not issued for this tenant');
+    }
+
+    // 7. Validate associated user
+    const user = await User.findById(tokenDoc.userId);
+    if (!user || user.status !== 'ACTIVE') {
+      logger.warn({ userId: tokenDoc.userId, status: user?.status }, '[OAuthTokenService] User inactive or disabled');
+      throw new OAuthProtocolError('invalid_grant', 'Associated user account is disabled or suspended');
+    }
+
+    // 8. Validate associated session
+    if (tokenDoc.sessionId) {
+      const session = await Session.findOne({ sessionId: tokenDoc.sessionId });
+      if (session && session.status !== 'ACTIVE') {
+        logger.warn({ sessionId: tokenDoc.sessionId, status: session.status }, '[OAuthTokenService] Session revoked or expired');
+        throw new OAuthProtocolError('invalid_grant', 'Associated session is inactive or revoked');
+      }
+      const appSession = await ApplicationSession.findOne({ sessionId: tokenDoc.sessionId });
+      if (appSession && appSession.status !== 'ACTIVE') {
+        logger.warn({ sessionId: tokenDoc.sessionId, status: appSession.status }, '[OAuthTokenService] App session revoked or expired');
+        throw new OAuthProtocolError('invalid_grant', 'Associated session is inactive or revoked');
+      }
+    }
+
+    // 9. Evaluate scopes (RFC 6749 Section 6 - downscoping)
+    const originalScopes = tokenDoc.scopes || [];
+    let effectiveScopes: string[];
+    if (validated.scope) {
+      const requestedScopes = validated.scope.split(' ').map((s) => s.trim()).filter(Boolean);
+      const isSubset = requestedScopes.every((s) => originalScopes.includes(s));
+      if (!isSubset) {
+        throw new OAuthProtocolError('invalid_scope', 'Requested scope exceeds originally granted scopes');
+      }
+      effectiveScopes = requestedScopes;
+    } else {
+      effectiveScopes = originalScopes;
+    }
+
+    // 10. ALE-BE-049: Atomic Single-Use Rotation
+    const consumedToken = await RefreshToken.findOneAndUpdate(
+      { _id: tokenDoc._id, status: 'ACTIVE' },
+      { $set: { status: 'USED', lastUsedAt: new Date() } },
+      { new: true },
+    );
+
+    if (!consumedToken) {
+      // Concurrent race condition -> suspected reuse / collision!
+      logger.warn({ familyId: tokenDoc.familyId }, '[OAuthTokenService] Concurrent refresh token consumption detected');
+      await RefreshToken.updateMany(
+        { familyId: tokenDoc.familyId },
+        { status: 'REVOKED', revokedAt: new Date() },
+      );
+      if (tokenDoc.sessionId) {
+        await Session.updateMany(
+          { sessionId: tokenDoc.sessionId },
+          { status: 'REVOKED', revokedAt: new Date(), revokedReason: 'Refresh token reuse detected' },
+        );
+        await ApplicationSession.updateMany(
+          { sessionId: tokenDoc.sessionId },
+          { status: 'REVOKED', revokedAt: new Date(), revokedReason: 'Refresh token reuse detected' },
+        );
+      }
+      await AuditLog.create({
+        eventId: crypto.randomUUID(),
+        eventType: 'REFRESH_TOKEN_REUSE_DETECTED',
+        userId: tokenDoc.userId,
+        organizationId: app.organizationId,
+        applicationId: app._id,
+        urc: ctx.urc,
+        ipAddress: ctx.ipAddress,
+        userAgent: ctx.userAgent,
+        status: 'FAILURE',
+        metadata: {
+          clientId: app.clientId,
+          familyId: tokenDoc.familyId,
+          tokenId: tokenDoc.tokenId,
+          reason: 'concurrent_consumption',
+        },
+      });
+      throw new OAuthProtocolError('invalid_grant', 'Refresh token reuse detected. Please re-authenticate.');
+    }
+
+    // 11. Issue rotated refresh token in the same family
+    const refreshResult = await tokenService.issueRefreshToken({
+      userId: user._id,
+      applicationId: app._id,
+      organizationId: app.organizationId,
+      sessionId: tokenDoc.sessionId,
+      familyId: tokenDoc.familyId,
+      scopes: effectiveScopes,
+    });
+
+    consumedToken.replacedByTokenId = refreshResult.tokenDoc.tokenId;
+    await consumedToken.save();
+
+    // 12. Issue new Access Token
+    const { accessToken, expiresIn } = await accessTokenService.generateAccessToken({
+      userId: user._id,
+      clientId: app.clientId,
+      applicationId: app._id,
+      organizationId: app.organizationId,
+      scopes: effectiveScopes,
+    });
+
+    // 13. Issue new ID Token if openid is in effectiveScopes
+    let idToken: string | undefined;
+    if (effectiveScopes.includes('openid')) {
+      idToken = await idTokenService.generateIdToken({
+        user,
+        clientId: app.clientId,
+        scopes: effectiveScopes,
+        authTime: tokenDoc.createdAt || tokenDoc.issuedAt,
+      });
+    }
+
+    // 14. Emit audit log
+    await AuditLog.create({
+      eventId: crypto.randomUUID(),
+      eventType: 'TOKEN_REFRESHED',
+      userId: user._id,
+      organizationId: app.organizationId,
+      applicationId: app._id,
+      urc: ctx.urc,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      status: 'SUCCESS',
+      metadata: {
+        clientId: app.clientId,
+        scopes: effectiveScopes,
+        familyId: tokenDoc.familyId,
+        hasIdToken: Boolean(idToken),
+        hasRefreshToken: true,
+        expiresIn,
+      },
+    });
+
+    logger.info(
+      {
+        clientId: app.clientId,
+        userId: user._id,
+        familyId: tokenDoc.familyId,
+        hasIdToken: Boolean(idToken),
+      },
+      '[OAuthTokenService] Token refreshed successfully',
+    );
+
+    // 15. Format standards-compliant response
+    const responseDto: TokenResponseDto = {
+      access_token: accessToken,
+      token_type: 'Bearer',
+      expires_in: expiresIn,
+      scope: effectiveScopes.join(' '),
+      refresh_token: refreshResult.rawRefreshToken,
+    };
+
+    if (idToken) {
+      responseDto.id_token = idToken;
     }
 
     return responseDto;

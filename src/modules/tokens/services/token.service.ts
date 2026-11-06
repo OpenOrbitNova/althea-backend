@@ -30,6 +30,7 @@ export interface IssueRefreshTokenParams {
   sessionId: string;
   familyId?: string;
   ttlDays?: number;
+  scopes?: string[];
 }
 
 export class TokenService {
@@ -132,7 +133,7 @@ export class TokenService {
     const tokenHash = this.hashToken(rawRefreshToken);
     const tokenId = `rkt_${crypto.randomBytes(16).toString('base64url')}`;
     const familyId = params.familyId || `fam_${crypto.randomBytes(16).toString('base64url')}`;
-    const ttlDays = params.ttlDays || 30;
+    const ttlDays = params.ttlDays || getConfig().REFRESH_TOKEN_TTL_DAYS || 30;
     const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
 
     const tokenDoc = await RefreshToken.create({
@@ -144,6 +145,7 @@ export class TokenService {
       tokenHash,
       status: 'ACTIVE',
       familyId,
+      scopes: params.scopes || [],
       issuedAt: new Date(),
       expiresAt,
     });
@@ -218,6 +220,7 @@ export class TokenService {
       organizationId: tokenDoc.organizationId || new Types.ObjectId(expectedOrgId),
       sessionId: tokenDoc.sessionId,
       familyId: tokenDoc.familyId,
+      scopes: tokenDoc.scopes,
     });
 
     tokenDoc.replacedByTokenId = nextResult.tokenDoc.tokenId;
