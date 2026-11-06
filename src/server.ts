@@ -20,6 +20,7 @@ import { accountLinkingRoutes } from './modules/identity/routes/account-linking.
 import { organizationRoutes } from './modules/organizations';
 import { applicationRoutes } from './modules/applications';
 import { oauthRoutes } from './modules/oauth';
+import { wellKnownRoutes } from './modules/signing';
 import { openApiSpec } from './docs/openapi';
 
 export function createApp(): Application {
@@ -105,6 +106,11 @@ export function createApp(): Application {
   app.get('/api/docs/openapi.json', (_req: Request, res: Response) => {
     res.status(200).json(openApiSpec);
   });
+
+  // Well-Known Discovery & JWKS (Epic 15: ALE-BE-044 & ALE-BE-045)
+  app.use('/.well-known', wellKnownRoutes);
+  app.use('/oauth/.well-known', wellKnownRoutes);
+  app.use('/api/v1/oauth/.well-known', wellKnownRoutes);
 
   // Domain API Routes
   app.use('/api/v1/auth', authRoutes);

@@ -253,6 +253,84 @@ export const openApiSpec = {
         },
       },
     },
+    '/.well-known/jwks.json': {
+      get: {
+        summary: 'ALE-BE-044: JSON Web Key Set (JWKS) endpoint',
+        description: 'Exposes Alethia public asymmetric signing keys used to verify RS256 token signatures.',
+        responses: {
+          '200': {
+            description: 'Public JSON Web Key Set',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['keys'],
+                  properties: {
+                    keys: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['kty', 'use', 'alg', 'kid', 'n', 'e'],
+                        properties: {
+                          kty: { type: 'string', example: 'RSA' },
+                          use: { type: 'string', example: 'sig' },
+                          alg: { type: 'string', example: 'RS256' },
+                          kid: { type: 'string', example: 'key_1730880000000_abcd' },
+                          n: { type: 'string', description: 'Base64URL-encoded RSA modulus' },
+                          e: { type: 'string', example: 'AQAB', description: 'Base64URL-encoded RSA exponent' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/.well-known/openid-configuration': {
+      get: {
+        summary: 'ALE-BE-045: OpenID Connect Discovery endpoint',
+        description: 'Returns metadata describing Alethia OpenID Connect configuration and endpoints.',
+        responses: {
+          '200': {
+            description: 'OpenID Connect Discovery document',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: [
+                    'issuer',
+                    'authorization_endpoint',
+                    'token_endpoint',
+                    'jwks_uri',
+                    'response_types_supported',
+                    'grant_types_supported',
+                    'subject_types_supported',
+                    'id_token_signing_alg_values_supported',
+                  ],
+                  properties: {
+                    issuer: { type: 'string', example: 'https://auth.alethia.com' },
+                    authorization_endpoint: { type: 'string', example: 'https://auth.alethia.com/oauth/authorize' },
+                    token_endpoint: { type: 'string', example: 'https://auth.alethia.com/oauth/token' },
+                    jwks_uri: { type: 'string', example: 'https://auth.alethia.com/.well-known/jwks.json' },
+                    response_types_supported: { type: 'array', items: { type: 'string' } },
+                    grant_types_supported: { type: 'array', items: { type: 'string' } },
+                    subject_types_supported: { type: 'array', items: { type: 'string' } },
+                    id_token_signing_alg_values_supported: { type: 'array', items: { type: 'string' } },
+                    scopes_supported: { type: 'array', items: { type: 'string' } },
+                    token_endpoint_auth_methods_supported: { type: 'array', items: { type: 'string' } },
+                    code_challenge_methods_supported: { type: 'array', items: { type: 'string' } },
+                    claims_supported: { type: 'array', items: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
     '/oauth/authorize': {
       get: {
         summary: 'ALE-BE-036: OAuth 2.0 / OpenID Connect authorization endpoint',

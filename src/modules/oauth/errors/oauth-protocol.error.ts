@@ -23,3 +23,4 @@ export class OAuthProtocolError extends AppError {
     this.errorDescription = errorDescription;
   }
 }
+

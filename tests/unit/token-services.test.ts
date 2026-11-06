@@ -1,10 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { Types } from 'mongoose';
+import crypto from 'crypto';
+import mongoose, { Types } from 'mongoose';
 import { accessTokenService } from '../../src/modules/oauth/services/access-token.service';
 import { idTokenService } from '../../src/modules/oauth/services/id-token.service';
 import { TokenRequestValidator } from '../../src/modules/oauth/validators/token-request.validator';
 import { OAuthProtocolError } from '../../src/modules/oauth/errors/oauth-protocol.error';
+import { keyManagerService } from '../../src/modules/signing/services/key-manager.service';
+import { SigningKey } from '../../src/modules/signing/models/signing-key.model';
+import { encrypt } from '../../src/infrastructure/crypto/encryption';
 
 describe('Epic 14: Token Services Unit Tests (ALE-BE-040 & ALE-BE-041)', () => {
   const userId = new Types.ObjectId('672b1234567890abcdef1234');
@@ -12,8 +16,45 @@ describe('Epic 14: Token Services Unit Tests (ALE-BE-040 & ALE-BE-041)', () => {
   const orgId = new Types.ObjectId('672b1234567890abcdefaaaa');
   const clientId = 'alethia_app_storefront_123';
 
+  const { publicKey: pubKeyPem, privateKey: privKeyPem } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+
+  const activeKid = 'test_unit_kid_123';
+  const mockKeyDoc = {
+    kid: activeKid,
+    algorithm: 'RS256',
+    keyType: 'RSA',
+    status: 'ACTIVE',
+    publicKey: pubKeyPem,
+    privateKeyEncrypted: encrypt(privKeyPem),
+    isUsableForSigning: () => true,
+    isUsableForVerification: () => true,
+  };
+
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(mongoose.connection, 'readyState', 'get').mockReturnValue(1 as unknown as 0);
+    keyManagerService.clearCaches();
+
+    vi.spyOn(SigningKey, 'findOne').mockImplementation(((query: any) => {
+      const selectChain = {
+        select: vi.fn().mockImplementation(() => {
+          return {
+            sort: vi.fn().mockResolvedValue(mockKeyDoc),
+          };
+        }),
+      };
+      if (query.status === 'ACTIVE') {
+        return selectChain as any;
+      }
+      if (query.kid === activeKid) {
+        return Promise.resolve(mockKeyDoc);
+      }
+      return Promise.resolve(null);
+    }) as any);
   });
 
   describe('TokenRequestValidator', () => {
@@ -172,3 +213,4 @@ describe('Epic 14: Token Services Unit Tests (ALE-BE-040 & ALE-BE-041)', () => {
     });
   });
 });
+

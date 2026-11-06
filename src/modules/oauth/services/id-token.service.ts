@@ -1,7 +1,7 @@
-import { SignJWT, jwtVerify } from 'jose';
 import { getConfig } from '../../../config';
 import { GenerateIdTokenParams } from '../types/token.types';
 import { OAuthProtocolError } from '../errors/oauth-protocol.error';
+import { signingService } from '../../signing/services/signing.service';
 
 export interface DecodedIdToken {
   iss: string;
@@ -20,29 +20,28 @@ export interface DecodedIdToken {
 }
 
 export class IdTokenService {
-  private getSigningKey(): Uint8Array {
-    const secret = getConfig().ENCRYPTION_KEY || 'alethia-development-default-super-secret-key-32-chars';
-    return new TextEncoder().encode(secret.padEnd(32, '!').slice(0, 32));
-  }
-
   private getIssuer(): string {
-    return process.env.ISSUER_URL || getConfig().AUTH_BASE_URL || 'https://auth.alethia.com';
+    return (
+      process.env.ISSUER_URL ||
+      getConfig().AUTH_BASE_URL ||
+      'https://auth.alethia.com'
+    ).replace(/\/+$/, '');
   }
 
   /**
-   * ALE-BE-041: Generates a cryptographically signed OIDC ID token communicating user identity.
+   * ALE-BE-041 & ALE-BE-043: Generates an asymmetrically signed (RS256) OIDC ID token with kid.
    * Only called when requested scopes include 'openid'.
    */
   async generateIdToken(params: GenerateIdTokenParams): Promise<string> {
     const now = Math.floor(Date.now() / 1000);
     const ttlSeconds = params.ttlSeconds || 900; // 15 minutes default
-    const expiresAt = now + ttlSeconds;
 
-    const authTime = params.authTime instanceof Date
-      ? Math.floor(params.authTime.getTime() / 1000)
-      : typeof params.authTime === 'number'
-        ? params.authTime
-        : now;
+    const authTime =
+      params.authTime instanceof Date
+        ? Math.floor(params.authTime.getTime() / 1000)
+        : typeof params.authTime === 'number'
+          ? params.authTime
+          : now;
 
     // Base OIDC required claims
     const claims: Record<string, unknown> = {
@@ -73,24 +72,24 @@ export class IdTokenService {
       if (params.user.avatarUrl) claims.picture = params.user.avatarUrl;
     }
 
-    return await new SignJWT(claims)
-      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-      .setIssuer(this.getIssuer())
-      .setSubject(params.user._id.toString())
-      .setAudience(params.clientId)
-      .setIssuedAt(now)
-      .setExpirationTime(expiresAt)
-      .sign(this.getSigningKey());
+    return await signingService.sign(claims, {
+      typ: 'JWT',
+      issuer: this.getIssuer(),
+      subject: params.user._id.toString(),
+      audience: params.clientId,
+      expiresIn: ttlSeconds,
+    });
   }
 
   /**
-   * Validates and verifies an ID token JWT.
+   * Validates and verifies an ID token JWT using asymmetric RS256 signature and JWKS.
    */
   async verifyIdToken(token: string, expectedClientId?: string): Promise<DecodedIdToken> {
     try {
-      const { payload } = await jwtVerify(token, this.getSigningKey(), {
+      const { payload } = await signingService.verify(token, {
         issuer: this.getIssuer(),
         audience: expectedClientId,
+        allowedAlgorithms: ['RS256'],
       });
 
       return {
@@ -108,7 +107,8 @@ export class IdTokenService {
         family_name: payload.family_name as string | undefined,
         picture: payload.picture as string | undefined,
       };
-    } catch {
+    } catch (err) {
+      if (err instanceof OAuthProtocolError) throw err;
       throw new OAuthProtocolError('invalid_grant', 'Invalid or expired ID token');
     }
   }

@@ -10,6 +10,9 @@ import { User } from '../../src/modules/identity/models';
 import { AuthorizationCode, OAuthTransaction } from '../../src/modules/oauth/models';
 import { RefreshToken } from '../../src/modules/tokens/models';
 import { AuditLog } from '../../src/modules/audit/models';
+import { SigningKey } from '../../src/modules/signing/models';
+import { keyManagerService } from '../../src/modules/signing/services';
+import { encrypt } from '../../src/infrastructure/crypto/encryption';
 
 describe('Epic 14: OAuth 2.0 / OIDC Token Endpoint (ALE-BE-039 & ALE-BE-042)', () => {
   const app = createApp();
@@ -74,9 +77,46 @@ describe('Epic 14: OAuth 2.0 / OIDC Token Endpoint (ALE-BE-039 & ALE-BE-042)', (
     ...overrides,
   });
 
+  const { publicKey: pubKeyPem, privateKey: privKeyPem } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+
+  const activeKid = 'test_token_active_kid_1';
+  const mockKeyDoc = {
+    kid: activeKid,
+    algorithm: 'RS256',
+    keyType: 'RSA',
+    status: 'ACTIVE',
+    publicKey: pubKeyPem,
+    privateKeyEncrypted: encrypt(privKeyPem),
+    isUsableForSigning: () => true,
+    isUsableForVerification: () => true,
+  };
+
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(mongoose.connection, 'readyState', 'get').mockReturnValue(1 as unknown as 0);
+    keyManagerService.clearCaches();
+
+    vi.spyOn(SigningKey, 'findOne').mockImplementation(((query: any) => {
+      const selectChain = {
+        select: vi.fn().mockImplementation(() => {
+          return {
+            sort: vi.fn().mockResolvedValue(mockKeyDoc),
+          };
+        }),
+      };
+      if (query?.status === 'ACTIVE') {
+        return selectChain as any;
+      }
+      if (query?.kid === activeKid) {
+        return Promise.resolve(mockKeyDoc);
+      }
+      return Promise.resolve(null);
+    }) as any);
+
     vi.spyOn(AuditLog, 'create').mockResolvedValue({} as any);
     vi.spyOn(RefreshToken, 'create').mockResolvedValue({ tokenId: 'rkt_123' } as any);
     vi.spyOn(OAuthTransaction, 'findOne').mockResolvedValue(null);
