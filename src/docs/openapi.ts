@@ -885,6 +885,125 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/v1/applications/{applicationId}/providers': {
+      get: {
+        summary: 'ALE-BE-031: List OAuth provider configurations for application',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'applicationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        responses: {
+          '200': { description: 'Provider configurations retrieved successfully' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
+    '/api/v1/applications/{applicationId}/providers/{provider}': {
+      get: {
+        summary: 'ALE-BE-031: Get single OAuth provider configuration metadata',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'applicationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+          {
+            name: 'provider',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', example: 'GOOGLE' },
+          },
+        ],
+        responses: {
+          '200': { description: 'Provider configuration metadata retrieved successfully' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+      put: {
+        summary: 'ALE-BE-031: Create or update OAuth provider configuration',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'applicationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+          {
+            name: 'provider',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', example: 'GOOGLE' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  clientId: { type: 'string', example: '123456789.apps.googleusercontent.com' },
+                  clientSecret: { type: 'string', example: 'GOCSPX-secret123' },
+                  scopes: { type: 'array', items: { type: 'string' }, example: ['openid', 'email', 'profile'] },
+                  enabled: { type: 'boolean', example: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Provider configuration saved successfully' },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+      delete: {
+        summary: 'ALE-BE-031: Delete OAuth provider configuration',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'applicationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+          {
+            name: 'provider',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', example: 'GOOGLE' },
+          },
+        ],
+        responses: {
+          '200': { description: 'Provider configuration deleted successfully' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
   },
   components: {
     parameters: {

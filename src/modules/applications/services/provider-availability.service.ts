@@ -1,4 +1,6 @@
+import { Types } from 'mongoose';
 import { AuthMethod } from '../models';
+import { ApplicationProviderConfiguration } from '../../providers/models';
 
 export type AuthProviderName = AuthMethod;
 
@@ -38,6 +40,35 @@ export class ProviderAvailabilityService {
   }
 
   /**
+   * Checks whether a provider is configured for a specific application.
+   * Checks both application-scoped configuration (Epic 9) and system environment (fallback).
+   */
+  async isConfiguredForApplication(
+    applicationId: string | Types.ObjectId,
+    provider: AuthProviderName,
+  ): Promise<boolean> {
+    if (provider === 'PASSWORD') {
+      return true;
+    }
+
+    try {
+      const appConfig = await ApplicationProviderConfiguration.findOne({
+        applicationId,
+        provider,
+        enabled: true,
+      });
+
+      if (appConfig && Boolean(appConfig.encryptedClientSecret)) {
+        return true;
+      }
+    } catch {
+      // In case database check fails, fallback to platform env
+    }
+
+    return this.isConfigured(provider);
+  }
+
+  /**
    * Computes the complete authentication methods state for an application.
    */
   computeState(enabledMethods: AuthMethod[]): ApplicationAuthenticationMethodsState {
@@ -69,3 +100,4 @@ export class ProviderAvailabilityService {
 }
 
 export const providerAvailabilityService = new ProviderAvailabilityService();
+

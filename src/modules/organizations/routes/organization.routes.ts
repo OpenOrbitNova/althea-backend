@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { organizationController } from '../controllers/organization.controller';
 import { memberController } from '../controllers/member.controller';
 import { applicationController } from '../../applications/controllers/application.controller';
+import { providerConfigController } from '../../providers/controllers/provider-config.controller';
 import {
   requireAuth,
   requireOrganizationPermission,
@@ -125,6 +126,28 @@ router.patch(
   '/:organizationId/applications/:applicationId/authentication',
   requireOrganizationPermission('application:manage', 'organizationId'),
   (req, res, next) => applicationController.updateAuthentication(req, res, next),
+);
+
+// OAuth Provider Configuration endpoints (ALE-BE-031)
+router.get(
+  '/:organizationId/applications/:applicationId/providers',
+  requireOrganizationPermission('application:view', 'organizationId'),
+  (req, res, next) => providerConfigController.list(req, res, next),
+);
+router.get(
+  '/:organizationId/applications/:applicationId/providers/:provider',
+  requireOrganizationPermission('application:view', 'organizationId'),
+  (req, res, next) => providerConfigController.get(req, res, next),
+);
+router.put(
+  '/:organizationId/applications/:applicationId/providers/:provider',
+  requireOrganizationPermission('application:manage', 'organizationId'),
+  (req, res, next) => providerConfigController.save(req, res, next),
+);
+router.delete(
+  '/:organizationId/applications/:applicationId/providers/:provider',
+  requireOrganizationPermission('application:manage', 'organizationId'),
+  (req, res, next) => providerConfigController.delete(req, res, next),
 );
 
 export { router as organizationRoutes };

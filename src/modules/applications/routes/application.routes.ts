@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { applicationController } from '../controllers/application.controller';
+import { providerConfigRoutes } from '../../providers/routes';
 import { requireAuth } from '../../../middleware';
 
 const router = Router();
@@ -40,6 +41,9 @@ router.get('/:applicationId/authentication', (req, res, next) =>
 router.patch('/:applicationId/authentication', (req, res, next) =>
   applicationController.updateAuthentication(req, res, next),
 );
+
+// OAuth Provider Configuration routes (ALE-BE-031)
+router.use('/:applicationId/providers', providerConfigRoutes);
 
 export { router as applicationRoutes };
 
