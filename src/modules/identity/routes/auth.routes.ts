@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authController } from '../controllers/auth.controller';
 import { googleAuthController } from '../controllers/google-auth.controller';
+import { githubAuthController } from '../controllers/github-auth.controller';
 import { requireAuth } from '../../../middleware';
 
 const router = Router();
@@ -14,5 +15,10 @@ router.post('/logout', requireAuth, (req, res, next) => authController.logout(re
 router.get('/google/authorize', (req, res, next) => googleAuthController.authorize(req, res, next));
 router.post('/google/authorize', (req, res, next) => googleAuthController.authorize(req, res, next));
 router.get('/google/callback', (req, res, next) => googleAuthController.callback(req, res, next));
+
+// GitHub Authentication routes (ALE-BE-034)
+router.get('/github/authorize', (req, res, next) => githubAuthController.authorize(req, res, next));
+router.post('/github/authorize', (req, res, next) => githubAuthController.authorize(req, res, next));
+router.get('/github/callback', (req, res, next) => githubAuthController.callback(req, res, next));
 
 export { router as authRoutes };

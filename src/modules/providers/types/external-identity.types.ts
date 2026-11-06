@@ -14,6 +14,7 @@ export interface ExternalIdentityProfile {
   firstName?: string;
   lastName?: string;
   displayName?: string;
+  username?: string;
   avatarUrl?: string;
   rawProfile?: unknown;
 }
