@@ -1,19 +1,33 @@
 import crypto from 'crypto';
 import { Types } from 'mongoose';
-import { Application, ApplicationDocument } from '../models';
+import {
+  Application,
+  ApplicationDocument,
+  ApplicationRedirectUri,
+  ApplicationAllowedOrigin,
+} from '../models';
 import {
   CreateApplicationInput,
   CreateApplicationSchema,
   UpdateApplicationInput,
   UpdateApplicationSchema,
+  AddRedirectUriSchema,
+  AddAllowedOriginSchema,
 } from '../dtos/application.dto';
 import { Organization, OrganizationMember } from '../../organizations/models';
 import { hasPermission } from '../../authorization/permissions';
 import { hashPassword } from '../../../infrastructure/crypto/password';
 import { recordAuditEvent } from '../../audit/services/audit.service';
 import { getLogger } from '../../../config';
-import { ForbiddenError, NotFoundError, ValidationError } from '../../../shared/errors';
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from '../../../shared/errors';
 import { slugify } from '../../organizations/services/organization.service';
+import { validateAndNormalizeRedirectUri } from '../validators/redirect-uri.validator';
+import { validateAndNormalizeAllowedOrigin } from '../validators/allowed-origin.validator';
 
 export interface RequestContext {
   urc?: string;
@@ -347,6 +361,364 @@ export class ApplicationService {
       metadata: {
         applicationName: app.name,
         clientId: app.clientId,
+      },
+    });
+
+    return { success: true };
+  }
+
+  /**
+   * Helper to resolve application existence, verify tenant membership, and check required permissions.
+   */
+  private async resolveApplicationAndAccess(
+    applicationId: string,
+    userId: string,
+    requiredPermission: 'application:view' | 'application:manage',
+  ) {
+    if (!Types.ObjectId.isValid(applicationId)) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const app = await Application.findById(applicationId);
+    if (!app || app.status === 'DEACTIVATED') {
+      throw new NotFoundError('Application not found');
+    }
+
+    const userObjectId = new Types.ObjectId(userId);
+    const membership = await OrganizationMember.findOne({
+      organizationId: app.organizationId,
+      userId: userObjectId,
+    });
+
+    if (!membership) {
+      throw new ForbiddenError('You do not have access to this application');
+    }
+
+    if (!hasPermission(membership.role, requiredPermission)) {
+      throw new ForbiddenError(`Insufficient permissions for ${requiredPermission}`);
+    }
+
+    return { app, membership, userObjectId };
+  }
+
+  /**
+   * ALE-BE-026: List registered Redirect URIs for an application
+   */
+  async getRedirectUris(applicationId: string, userId: string) {
+    const { app } = await this.resolveApplicationAndAccess(
+      applicationId,
+      userId,
+      'application:view',
+    );
+
+    const uris = await ApplicationRedirectUri.find({ applicationId: app._id }).sort({
+      createdAt: -1,
+    });
+
+    return uris.map((u) => ({
+      id: u._id.toString(),
+      applicationId: u.applicationId.toString(),
+      uri: u.uri,
+      createdAt: u.createdAt,
+    }));
+  }
+
+  /**
+   * ALE-BE-026: Register a Redirect URI for an application
+   */
+  async addRedirectUri(
+    applicationId: string,
+    userId: string,
+    rawInput: unknown,
+    ctx: RequestContext = {},
+  ) {
+    const logger = getLogger();
+    const parsed = AddRedirectUriSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      throw new ValidationError('Validation failed', parsed.error.issues);
+    }
+
+    const normalizedUri = validateAndNormalizeRedirectUri(parsed.data.uri);
+
+    const { app, userObjectId } = await this.resolveApplicationAndAccess(
+      applicationId,
+      userId,
+      'application:manage',
+    );
+
+    const existing = await ApplicationRedirectUri.findOne({
+      applicationId: app._id,
+      uri: normalizedUri,
+    });
+    if (existing) {
+      throw new ConflictError(
+        'This redirect URI is already registered for this application',
+        'REDIRECT_URI_CONFLICT',
+      );
+    }
+
+    try {
+      const doc = await ApplicationRedirectUri.create({
+        applicationId: app._id,
+        uri: normalizedUri,
+      });
+
+      logger.info(
+        {
+          applicationId: app._id.toString(),
+          redirectUriId: doc._id.toString(),
+          urc: ctx.urc,
+        },
+        'Redirect URI registered successfully',
+      );
+
+      await recordAuditEvent({
+        eventType: 'REDIRECT_URI_ADDED',
+        userId: userObjectId,
+        organizationId: app.organizationId,
+        applicationId: app._id,
+        urc: ctx.urc,
+        ipAddress: ctx.ipAddress,
+        userAgent: ctx.userAgent,
+        status: 'SUCCESS',
+        metadata: {
+          redirectUriId: doc._id.toString(),
+          uri: doc.uri,
+        },
+      });
+
+      return {
+        id: doc._id.toString(),
+        applicationId: doc.applicationId.toString(),
+        uri: doc.uri,
+        createdAt: doc.createdAt,
+      };
+    } catch (error: unknown) {
+      if (typeof error === 'object' && error !== null && 'code' in error && (error as { code: number }).code === 11000) {
+        throw new ConflictError(
+          'This redirect URI is already registered for this application',
+          'REDIRECT_URI_CONFLICT',
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * ALE-BE-026: Remove a Redirect URI from an application
+   */
+  async deleteRedirectUri(
+    applicationId: string,
+    redirectUriId: string,
+    userId: string,
+    ctx: RequestContext = {},
+  ) {
+    const logger = getLogger();
+
+    if (!Types.ObjectId.isValid(redirectUriId)) {
+      throw new NotFoundError('Redirect URI not found');
+    }
+
+    const { app, userObjectId } = await this.resolveApplicationAndAccess(
+      applicationId,
+      userId,
+      'application:manage',
+    );
+
+    const record = await ApplicationRedirectUri.findOne({
+      _id: redirectUriId,
+      applicationId: app._id,
+    });
+
+    if (!record) {
+      throw new NotFoundError('Redirect URI not found');
+    }
+
+    await ApplicationRedirectUri.deleteOne({ _id: record._id });
+
+    logger.info(
+      {
+        applicationId: app._id.toString(),
+        redirectUriId: record._id.toString(),
+        urc: ctx.urc,
+      },
+      'Redirect URI removed successfully',
+    );
+
+    await recordAuditEvent({
+      eventType: 'REDIRECT_URI_REMOVED',
+      userId: userObjectId,
+      organizationId: app.organizationId,
+      applicationId: app._id,
+      urc: ctx.urc,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      status: 'SUCCESS',
+      metadata: {
+        redirectUriId: record._id.toString(),
+        uri: record.uri,
+      },
+    });
+
+    return { success: true };
+  }
+
+  /**
+   * ALE-BE-027: List Allowed Origins for an application
+   */
+  async getAllowedOrigins(applicationId: string, userId: string) {
+    const { app } = await this.resolveApplicationAndAccess(
+      applicationId,
+      userId,
+      'application:view',
+    );
+
+    const origins = await ApplicationAllowedOrigin.find({ applicationId: app._id }).sort({
+      createdAt: -1,
+    });
+
+    return origins.map((o) => ({
+      id: o._id.toString(),
+      applicationId: o.applicationId.toString(),
+      origin: o.origin,
+      createdAt: o.createdAt,
+    }));
+  }
+
+  /**
+   * ALE-BE-027: Register an Allowed Origin for an application
+   */
+  async addAllowedOrigin(
+    applicationId: string,
+    userId: string,
+    rawInput: unknown,
+    ctx: RequestContext = {},
+  ) {
+    const logger = getLogger();
+    const parsed = AddAllowedOriginSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      throw new ValidationError('Validation failed', parsed.error.issues);
+    }
+
+    const normalizedOrigin = validateAndNormalizeAllowedOrigin(parsed.data.origin);
+
+    const { app, userObjectId } = await this.resolveApplicationAndAccess(
+      applicationId,
+      userId,
+      'application:manage',
+    );
+
+    const existing = await ApplicationAllowedOrigin.findOne({
+      applicationId: app._id,
+      origin: normalizedOrigin,
+    });
+    if (existing) {
+      throw new ConflictError(
+        'This allowed origin is already registered for this application',
+        'ALLOWED_ORIGIN_CONFLICT',
+      );
+    }
+
+    try {
+      const doc = await ApplicationAllowedOrigin.create({
+        applicationId: app._id,
+        origin: normalizedOrigin,
+      });
+
+      logger.info(
+        {
+          applicationId: app._id.toString(),
+          allowedOriginId: doc._id.toString(),
+          urc: ctx.urc,
+        },
+        'Allowed origin registered successfully',
+      );
+
+      await recordAuditEvent({
+        eventType: 'ALLOWED_ORIGIN_ADDED',
+        userId: userObjectId,
+        organizationId: app.organizationId,
+        applicationId: app._id,
+        urc: ctx.urc,
+        ipAddress: ctx.ipAddress,
+        userAgent: ctx.userAgent,
+        status: 'SUCCESS',
+        metadata: {
+          allowedOriginId: doc._id.toString(),
+          origin: doc.origin,
+        },
+      });
+
+      return {
+        id: doc._id.toString(),
+        applicationId: doc.applicationId.toString(),
+        origin: doc.origin,
+        createdAt: doc.createdAt,
+      };
+    } catch (error: unknown) {
+      if (typeof error === 'object' && error !== null && 'code' in error && (error as { code: number }).code === 11000) {
+        throw new ConflictError(
+          'This allowed origin is already registered for this application',
+          'ALLOWED_ORIGIN_CONFLICT',
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * ALE-BE-027: Remove an Allowed Origin from an application
+   */
+  async deleteAllowedOrigin(
+    applicationId: string,
+    originId: string,
+    userId: string,
+    ctx: RequestContext = {},
+  ) {
+    const logger = getLogger();
+
+    if (!Types.ObjectId.isValid(originId)) {
+      throw new NotFoundError('Allowed origin not found');
+    }
+
+    const { app, userObjectId } = await this.resolveApplicationAndAccess(
+      applicationId,
+      userId,
+      'application:manage',
+    );
+
+    const record = await ApplicationAllowedOrigin.findOne({
+      _id: originId,
+      applicationId: app._id,
+    });
+
+    if (!record) {
+      throw new NotFoundError('Allowed origin not found');
+    }
+
+    await ApplicationAllowedOrigin.deleteOne({ _id: record._id });
+
+    logger.info(
+      {
+        applicationId: app._id.toString(),
+        allowedOriginId: record._id.toString(),
+        urc: ctx.urc,
+      },
+      'Allowed origin removed successfully',
+    );
+
+    await recordAuditEvent({
+      eventType: 'ALLOWED_ORIGIN_REMOVED',
+      userId: userObjectId,
+      organizationId: app.organizationId,
+      applicationId: app._id,
+      urc: ctx.urc,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      status: 'SUCCESS',
+      metadata: {
+        allowedOriginId: record._id.toString(),
+        origin: record.origin,
       },
     });
 

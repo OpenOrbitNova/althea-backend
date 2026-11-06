@@ -44,3 +44,16 @@ export const UpdateApplicationSchema = z
   });
 
 export type UpdateApplicationInput = z.infer<typeof UpdateApplicationSchema>;
+
+export const AddRedirectUriSchema = z.object({
+  uri: z.string().trim().min(1, 'Redirect URI is required'),
+});
+
+export type AddRedirectUriInput = z.infer<typeof AddRedirectUriSchema>;
+
+export const AddAllowedOriginSchema = z.object({
+  origin: z.string().trim().min(1, 'Allowed origin is required'),
+});
+
+export type AddAllowedOriginInput = z.infer<typeof AddAllowedOriginSchema>;
+

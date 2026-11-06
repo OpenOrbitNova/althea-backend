@@ -21,6 +21,10 @@ export type AuditEventType =
   | 'APPLICATION_CREATED'
   | 'APPLICATION_UPDATED'
   | 'APPLICATION_DELETED'
+  | 'REDIRECT_URI_ADDED'
+  | 'REDIRECT_URI_REMOVED'
+  | 'ALLOWED_ORIGIN_ADDED'
+  | 'ALLOWED_ORIGIN_REMOVED'
   | 'PASSWORD_CHANGED'
   | 'OAUTH_LOGIN';
 
@@ -74,6 +78,10 @@ const auditLogSchema = new Schema<AuditLogDocument>(
         'APPLICATION_CREATED',
         'APPLICATION_UPDATED',
         'APPLICATION_DELETED',
+        'REDIRECT_URI_ADDED',
+        'REDIRECT_URI_REMOVED',
+        'ALLOWED_ORIGIN_ADDED',
+        'ALLOWED_ORIGIN_REMOVED',
         'PASSWORD_CHANGED',
         'OAUTH_LOGIN',
       ],

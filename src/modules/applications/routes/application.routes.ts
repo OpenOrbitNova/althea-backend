@@ -11,4 +11,27 @@ router.get('/:applicationId', (req, res, next) => applicationController.get(req,
 router.patch('/:applicationId', (req, res, next) => applicationController.update(req, res, next));
 router.delete('/:applicationId', (req, res, next) => applicationController.delete(req, res, next));
 
+// Redirect URI routes (ALE-BE-026)
+router.get('/:applicationId/redirect-uris', (req, res, next) =>
+  applicationController.listRedirectUris(req, res, next),
+);
+router.post('/:applicationId/redirect-uris', (req, res, next) =>
+  applicationController.addRedirectUri(req, res, next),
+);
+router.delete('/:applicationId/redirect-uris/:redirectUriId', (req, res, next) =>
+  applicationController.deleteRedirectUri(req, res, next),
+);
+
+// Allowed Origin routes (ALE-BE-027)
+router.get('/:applicationId/allowed-origins', (req, res, next) =>
+  applicationController.listAllowedOrigins(req, res, next),
+);
+router.post('/:applicationId/allowed-origins', (req, res, next) =>
+  applicationController.addAllowedOrigin(req, res, next),
+);
+router.delete('/:applicationId/allowed-origins/:originId', (req, res, next) =>
+  applicationController.deleteAllowedOrigin(req, res, next),
+);
+
 export { router as applicationRoutes };
+

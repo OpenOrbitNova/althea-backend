@@ -81,5 +81,39 @@ router.delete(
   (req, res, next) => applicationController.delete(req, res, next),
 );
 
+// Redirect URI endpoints (ALE-BE-026)
+router.get(
+  '/:organizationId/applications/:applicationId/redirect-uris',
+  requireOrganizationPermission('application:view', 'organizationId'),
+  (req, res, next) => applicationController.listRedirectUris(req, res, next),
+);
+router.post(
+  '/:organizationId/applications/:applicationId/redirect-uris',
+  requireOrganizationPermission('application:manage', 'organizationId'),
+  (req, res, next) => applicationController.addRedirectUri(req, res, next),
+);
+router.delete(
+  '/:organizationId/applications/:applicationId/redirect-uris/:redirectUriId',
+  requireOrganizationPermission('application:manage', 'organizationId'),
+  (req, res, next) => applicationController.deleteRedirectUri(req, res, next),
+);
+
+// Allowed Origin endpoints (ALE-BE-027)
+router.get(
+  '/:organizationId/applications/:applicationId/allowed-origins',
+  requireOrganizationPermission('application:view', 'organizationId'),
+  (req, res, next) => applicationController.listAllowedOrigins(req, res, next),
+);
+router.post(
+  '/:organizationId/applications/:applicationId/allowed-origins',
+  requireOrganizationPermission('application:manage', 'organizationId'),
+  (req, res, next) => applicationController.addAllowedOrigin(req, res, next),
+);
+router.delete(
+  '/:organizationId/applications/:applicationId/allowed-origins/:originId',
+  requireOrganizationPermission('application:manage', 'organizationId'),
+  (req, res, next) => applicationController.deleteAllowedOrigin(req, res, next),
+);
+
 export { router as organizationRoutes };
 
