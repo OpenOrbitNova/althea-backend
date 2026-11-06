@@ -1,7 +1,12 @@
 import { Router } from 'express';
 import { organizationController } from '../controllers/organization.controller';
 import { memberController } from '../controllers/member.controller';
-import { requireAuth, requireOrganizationPermission } from '../../../middleware';
+import { applicationController } from '../../applications/controllers/application.controller';
+import {
+  requireAuth,
+  requireOrganizationPermission,
+  requireOrganizationRole,
+} from '../../../middleware';
 
 const router = Router();
 
@@ -47,6 +52,33 @@ router.delete(
   '/:organizationId/members/:memberId',
   requireOrganizationPermission('member:remove', 'organizationId'),
   (req, res, next) => memberController.remove(req, res, next),
+);
+
+// Application management endpoints (ALE-BE-024, ALE-BE-025)
+router.get(
+  '/:organizationId/applications',
+  requireOrganizationPermission('application:view', 'organizationId'),
+  (req, res, next) => applicationController.list(req, res, next),
+);
+router.post(
+  '/:organizationId/applications',
+  requireOrganizationPermission('application:create', 'organizationId'),
+  (req, res, next) => applicationController.create(req, res, next),
+);
+router.get(
+  '/:organizationId/applications/:applicationId',
+  requireOrganizationPermission('application:view', 'organizationId'),
+  (req, res, next) => applicationController.get(req, res, next),
+);
+router.patch(
+  '/:organizationId/applications/:applicationId',
+  requireOrganizationPermission('application:manage', 'organizationId'),
+  (req, res, next) => applicationController.update(req, res, next),
+);
+router.delete(
+  '/:organizationId/applications/:applicationId',
+  requireOrganizationRole(['OWNER', 'ADMIN'], 'organizationId'),
+  (req, res, next) => applicationController.delete(req, res, next),
 );
 
 export { router as organizationRoutes };

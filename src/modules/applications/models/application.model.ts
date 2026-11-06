@@ -1,6 +1,6 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
-export type ApplicationStatus = 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
+export type ApplicationStatus = 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED' | 'REVOKED';
 export type AuthMethod = 'PASSWORD' | 'GOOGLE' | 'GITHUB';
 
 export interface IApplication {
@@ -55,7 +55,7 @@ const applicationSchema = new Schema<ApplicationDocument>(
     },
     status: {
       type: String,
-      enum: ['ACTIVE', 'SUSPENDED', 'REVOKED'],
+      enum: ['ACTIVE', 'SUSPENDED', 'DEACTIVATED', 'REVOKED'],
       default: 'ACTIVE',
       required: true,
       index: true,

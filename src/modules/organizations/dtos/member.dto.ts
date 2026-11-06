@@ -20,3 +20,4 @@ export const UpdateMemberRoleSchema = z.object({
 });
 
 export type UpdateMemberRoleInput = z.infer<typeof UpdateMemberRoleSchema>;
+

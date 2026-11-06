@@ -65,3 +65,4 @@ export function hasPermission(
   }
   return permissions.includes(permission);
 }
+
