@@ -1,6 +1,4 @@
-import cors from 'cors';
 import express, { Application, Request, Response } from 'express';
-import helmet from 'helmet';
 import { Server } from 'http';
 import { getConfig, getLogger } from './config';
 import {
@@ -13,6 +11,8 @@ import {
   notFoundHandler,
   requestLogger,
   validateCorrelationHeaders,
+  corsMiddleware,
+  securityHeadersMiddleware,
 } from './middleware';
 
 import { authRoutes } from './modules/identity';
@@ -23,66 +23,16 @@ import { oauthRoutes } from './modules/oauth';
 import { oidcRoutes } from './modules/oidc/routes/oidc.routes';
 import { wellKnownRoutes } from './modules/signing';
 import { sessionRoutes } from './modules/sessions';
-import { loginHistoryRoutes } from './modules/audit';
+import { loginHistoryRoutes, auditRoutes } from './modules/audit';
 import { openApiSpec } from './docs/openapi';
 
 export function createApp(): Application {
   const app = express();
-  const config = getConfig();
 
-  // Security and parsing middleware
-  app.use(
-    helmet({
-      crossOriginResourcePolicy: { policy: 'cross-origin' },
-      crossOriginOpenerPolicy: false,
-    }),
-  );
-
-  const corsOptions: cors.CorsOptions = {
-    origin: (requestOrigin, callback) => {
-      // Allow requests with no origin (like curl, server-to-server, mobile apps)
-      if (!requestOrigin) {
-        return callback(null, true);
-      }
-
-      // Always allow all origins in non-production environments
-      if (!config.isProduction) {
-        return callback(null, true);
-      }
-
-      // If wildcard configured in production, dynamically reflect origin for credentials support
-      if (config.CORS_ORIGINS.includes('*')) {
-        return callback(null, true);
-      }
-
-      // Check configured origins
-      if (config.CORS_ORIGINS.includes(requestOrigin)) {
-        return callback(null, true);
-      }
-
-      // Disallow origin gracefully
-      return callback(null, false);
-    },
-    credentials: true,
-    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
-    allowedHeaders: [
-      'Content-Type',
-      'Authorization',
-      'urc',
-      'unique-reference-code',
-      'clienttimestamp',
-      'clientTimestamp',
-      'x-session-id',
-      'Accept',
-      'Origin',
-      'X-Requested-With',
-    ],
-    exposedHeaders: ['urc', 'unique-reference-code', 'x-session-id', 'set-cookie'],
-    optionsSuccessStatus: 204,
-  };
-
-  app.use(cors(corsOptions));
-  app.options('*', cors(corsOptions));
+  // Security and parsing middleware (ALE-BE-066 & ALE-BE-067)
+  app.use(securityHeadersMiddleware);
+  app.use(corsMiddleware);
+  app.options('*', corsMiddleware);
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
@@ -120,6 +70,7 @@ export function createApp(): Application {
   app.use('/api/v1/users/me/identities', accountLinkingRoutes);
   app.use('/api/v1/users/me/sessions', sessionRoutes);
   app.use('/api/v1/users/me/login-history', loginHistoryRoutes);
+  app.use('/api/v1/organizations/:organizationId/audit-logs', auditRoutes);
   app.use('/api/v1/organizations', organizationRoutes);
   app.use('/api/v1/applications', applicationRoutes);
   app.use('/oauth', oauthRoutes);

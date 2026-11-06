@@ -20,7 +20,7 @@ import { Organization, OrganizationMember } from '../../organizations/models';
 import { hasPermission } from '../../authorization/permissions';
 import { hashPassword } from '../../../infrastructure/crypto/password';
 import { recordAuditEvent } from '../../audit/services/audit.service';
-import { getLogger } from '../../../config';
+import { getLogger, getConfig } from '../../../config';
 import {
   ConflictError,
   ForbiddenError,
@@ -48,6 +48,7 @@ export function formatApplication(app: ApplicationDocument) {
     clientId: app.clientId,
     status: app.status,
     authMethods: app.authMethods,
+    clientSecretRotatedAt: app.clientSecretRotatedAt || null,
     createdAt: app.createdAt,
     updatedAt: app.updatedAt,
   };
@@ -851,6 +852,146 @@ export class ApplicationService {
     return {
       applicationId: app._id.toString(),
       methods: methodsState,
+    };
+  }
+
+  /**
+   * ALE-BE-070: Rotate Application Client Secret
+   * Generates a new cryptographically secure secret, updates Argon2id hash,
+   * invalidates previous secret, audits rotation, and returns plaintext secret strictly once.
+   */
+  async rotateClientSecret(
+    applicationId: string,
+    userId: string,
+    ctx: RequestContext = {},
+  ) {
+    const logger = getLogger();
+
+    if (!Types.ObjectId.isValid(applicationId)) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const app = await Application.findOne({
+      _id: new Types.ObjectId(applicationId),
+      status: { $ne: 'DEACTIVATED' },
+    });
+
+    if (!app) {
+      throw new NotFoundError('Application not found');
+    }
+
+    // Enforce OWNER or ADMIN role
+    const member = await OrganizationMember.findOne({
+      organizationId: app.organizationId,
+      userId: new Types.ObjectId(userId),
+    });
+
+    if (!member) {
+      throw new ForbiddenError('You do not have access to this application');
+    }
+
+    if (member.role !== 'OWNER' && member.role !== 'ADMIN') {
+      throw new ForbiddenError(
+        'Only organization owners and administrators can rotate client secrets',
+      );
+    }
+
+    // Generate cryptographically secure random client secret
+    const newClientSecret = `alethia_sec_${crypto.randomBytes(24).toString('hex')}`;
+    const newHash = await hashPassword(newClientSecret);
+
+    const rotatedAt = new Date();
+    app.clientSecretHash = newHash;
+    app.clientSecretRotatedAt = rotatedAt;
+    await app.save();
+
+    logger.info(
+      {
+        applicationId: app._id.toString(),
+        organizationId: app.organizationId.toString(),
+        clientId: app.clientId,
+        urc: ctx.urc,
+      },
+      'Client secret rotated successfully',
+    );
+
+    await recordAuditEvent({
+      eventType: 'CLIENT_SECRET_ROTATED',
+      category: 'APPLICATIONS',
+      severity: 'MEDIUM',
+      userId: new Types.ObjectId(userId),
+      organizationId: app.organizationId,
+      applicationId: app._id,
+      urc: ctx.urc,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      status: 'SUCCESS',
+      metadata: {
+        clientId: app.clientId,
+        name: app.name,
+      },
+    });
+
+    return {
+      clientSecret: newClientSecret,
+      rotatedAt,
+    };
+  }
+
+  /**
+   * ALE-BE-071: Retrieve application OAuth 2.0 / OIDC integration metadata.
+   * Exposes safe endpoint URLs and configuration without leaking secrets or keys.
+   */
+  async getIntegrationMetadata(applicationId: string, userId: string) {
+    if (!Types.ObjectId.isValid(applicationId)) {
+      throw new NotFoundError('Application not found');
+    }
+
+    const app = await Application.findOne({
+      _id: new Types.ObjectId(applicationId),
+      status: { $ne: 'DEACTIVATED' },
+    });
+
+    if (!app) {
+      throw new NotFoundError('Application not found');
+    }
+
+    // Verify organization membership
+    const member = await OrganizationMember.findOne({
+      organizationId: app.organizationId,
+      userId: new Types.ObjectId(userId),
+    });
+
+    if (!member) {
+      throw new ForbiddenError('You do not have access to this application');
+    }
+
+    const [redirectUris, origins] = await Promise.all([
+      ApplicationRedirectUri.find({ applicationId: app._id }).select('uri').lean(),
+      ApplicationAllowedOrigin.find({ applicationId: app._id }).select('origin').lean(),
+    ]);
+
+    const config = getConfig();
+    const baseUrl = config.AUTH_BASE_URL || `http://localhost:${config.PORT}`;
+
+    return {
+      applicationId: app._id.toString(),
+      name: app.name,
+      slug: app.slug,
+      clientId: app.clientId,
+      issuer: baseUrl,
+      authorizationEndpoint: `${baseUrl}/oauth/authorize`,
+      tokenEndpoint: `${baseUrl}/oauth/token`,
+      userinfoEndpoint: `${baseUrl}/oauth/userinfo`,
+      revocationEndpoint: `${baseUrl}/oauth/revoke`,
+      jwksEndpoint: `${baseUrl}/.well-known/jwks.json`,
+      discoveryEndpoint: `${baseUrl}/.well-known/openid-configuration`,
+      redirectUris: redirectUris.map((r) => r.uri),
+      allowedOrigins: origins.map((o) => o.origin),
+      authMethods: app.authMethods,
+      supportedScopes: ['openid', 'profile', 'email'],
+      responseTypesSupported: ['code'],
+      grantTypesSupported: ['authorization_code', 'refresh_token'],
     };
   }
 }

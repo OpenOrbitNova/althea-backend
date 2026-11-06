@@ -296,6 +296,47 @@ export class ApplicationController {
       next(error);
     }
   }
+
+  /**
+   * ALE-BE-070: POST /api/v1/applications/:applicationId/credentials/rotate
+   */
+  async rotateSecret(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { applicationId } = req.params;
+      const callerId = req.user?._id?.toString() || req.user?.id || req.userId!;
+      const result = await applicationService.rotateClientSecret(applicationId, callerId, {
+        urc: req.urc,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      res.status(200).json({
+        status: 'success',
+        message: 'Client secret rotated successfully',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * ALE-BE-071: GET /api/v1/applications/:applicationId/integration
+   */
+  async getIntegration(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { applicationId } = req.params;
+      const callerId = req.user?._id?.toString() || req.user?.id || req.userId!;
+      const result = await applicationService.getIntegrationMetadata(applicationId, callerId);
+
+      res.status(200).json({
+        status: 'success',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const applicationController = new ApplicationController();

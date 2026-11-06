@@ -13,6 +13,16 @@ router.get('/:applicationId', (req, res, next) => applicationController.get(req,
 router.patch('/:applicationId', (req, res, next) => applicationController.update(req, res, next));
 router.delete('/:applicationId', (req, res, next) => applicationController.delete(req, res, next));
 
+// Application Credentials Rotation (ALE-BE-070)
+router.post('/:applicationId/credentials/rotate', (req, res, next) =>
+  applicationController.rotateSecret(req, res, next),
+);
+
+// Application Integration Metadata (ALE-BE-071)
+router.get('/:applicationId/integration', (req, res, next) =>
+  applicationController.getIntegration(req, res, next),
+);
+
 // Application Users & Access routes (WILD-008 & WILD-009)
 router.get('/:applicationId/users', (req, res, next) => applicationUserController.list(req, res, next));
 router.post('/:applicationId/users', (req, res, next) => applicationUserController.grant(req, res, next));

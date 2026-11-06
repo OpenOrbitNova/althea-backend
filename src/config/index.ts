@@ -133,3 +133,4 @@ export function getLogger(): Logger {
 
 export const config = getConfig;
 export const logger = getLogger;
+export { sanitizeLogData } from './logger';

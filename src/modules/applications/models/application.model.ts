@@ -11,6 +11,7 @@ export interface IApplication {
   description?: string;
   clientId: string;
   clientSecretHash: string;
+  clientSecretRotatedAt?: Date;
   status: ApplicationStatus;
   authMethods: AuthMethod[];
   createdAt: Date;
@@ -52,6 +53,9 @@ const applicationSchema = new Schema<ApplicationDocument>(
     clientSecretHash: {
       type: String,
       required: [true, 'Client Secret Hash is required'],
+    },
+    clientSecretRotatedAt: {
+      type: Date,
     },
     status: {
       type: String,

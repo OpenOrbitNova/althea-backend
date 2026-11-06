@@ -1648,6 +1648,83 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/v1/organizations/{organizationId}/audit-logs': {
+      get: {
+        summary: 'ALE-BE-064: Get Organization Audit Logs',
+        description: 'Retrieve paginated and filtered security and administrative audit events for an organization.',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'organizationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Organization ID or slug',
+          },
+          { name: 'applicationId', in: 'query', schema: { type: 'string' } },
+          { name: 'userId', in: 'query', schema: { type: 'string' } },
+          { name: 'event', in: 'query', schema: { type: 'string' } },
+          { name: 'category', in: 'query', schema: { type: 'string' } },
+          { name: 'severity', in: 'query', schema: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] } },
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['SUCCESS', 'FAILURE'] } },
+          { name: 'startDate', in: 'query', schema: { type: 'string', format: 'date-time' } },
+          { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date-time' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 25, maximum: 100 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Organization audit logs retrieved successfully',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          id: { type: 'string' },
+                          eventId: { type: 'string' },
+                          event: { type: 'string' },
+                          category: { type: 'string' },
+                          severity: { type: 'string' },
+                          status: { type: 'string' },
+                          userId: { type: 'string' },
+                          organizationId: { type: 'string' },
+                          applicationId: { type: 'string' },
+                          sessionId: { type: 'string' },
+                          ipAddress: { type: 'string' },
+                          userAgent: { type: 'string' },
+                          metadata: { type: 'object' },
+                          createdAt: { type: 'string', format: 'date-time' },
+                        },
+                      },
+                    },
+                    pagination: {
+                      type: 'object',
+                      properties: {
+                        page: { type: 'integer' },
+                        limit: { type: 'integer' },
+                        total: { type: 'integer' },
+                        totalPages: { type: 'integer' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden - User does not belong to organization' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
     '/api/v1/organizations/{organizationId}/applications': {
       get: {
         summary: 'ALE-BE-025: List applications for an organization',
@@ -1858,6 +1935,101 @@ export const openApiSpec = {
           },
           '401': { $ref: '#/components/responses/AuthenticationError' },
           '403': { description: 'Forbidden - User does not belong to application organization' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
+    '/api/v1/applications/{applicationId}/credentials/rotate': {
+      post: {
+        summary: 'ALE-BE-070: Rotate Application Client Secret',
+        description: 'Generates a new client secret, updates Argon2id hash, and returns plaintext secret strictly once.',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'applicationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Client secret rotated successfully',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    message: { type: 'string' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        clientSecret: { type: 'string', example: 'alethia_sec_abcdef1234567890...' },
+                        rotatedAt: { type: 'string', format: 'date-time' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden - Requires OWNER or ADMIN role' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
+    '/api/v1/applications/{applicationId}/integration': {
+      get: {
+        summary: 'ALE-BE-071: Get Application Integration Metadata',
+        description: 'Returns safe OAuth 2.0 and OpenID Connect endpoint URLs and metadata without exposing secrets.',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'applicationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Integration metadata retrieved successfully',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        applicationId: { type: 'string' },
+                        clientId: { type: 'string' },
+                        issuer: { type: 'string' },
+                        authorizationEndpoint: { type: 'string' },
+                        tokenEndpoint: { type: 'string' },
+                        userinfoEndpoint: { type: 'string' },
+                        revocationEndpoint: { type: 'string' },
+                        jwksEndpoint: { type: 'string' },
+                        discoveryEndpoint: { type: 'string' },
+                        redirectUris: { type: 'array', items: { type: 'string' } },
+                        allowedOrigins: { type: 'array', items: { type: 'string' } },
+                        authMethods: { type: 'array', items: { type: 'string' } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden' },
           '404': { $ref: '#/components/responses/NotFoundError' },
         },
       },

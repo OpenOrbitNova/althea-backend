@@ -30,3 +30,4 @@ export class LoginHistoryController {
 }
 
 export const loginHistoryController = new LoginHistoryController();
+

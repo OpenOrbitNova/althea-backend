@@ -38,10 +38,18 @@ export const REDACTED_KEYS = [
   'cookie',
   'headers.cookie',
   'req.headers.cookie',
+  'passwordHash',
+  '*.passwordHash',
+  'password_hash',
+  '*.password_hash',
+  'privateKey',
+  '*.privateKey',
+  'private_key',
+  '*.private_key',
 ];
 
 const SENSITIVE_KEY_REGEX =
-  /^(password|newpassword|currentpassword|confirmpassword|token|accesstoken|refreshtoken|idtoken|clientsecret|client_secret|providersecret|provider_secret|authorizationcode|authcode|secret|code)$/i;
+  /^(password|passwordhash|password_hash|newpassword|currentpassword|confirmpassword|token|accesstoken|refreshtoken|idtoken|clientsecret|client_secret|providersecret|provider_secret|authorizationcode|authcode|secret|code|privatekey|private_key)$/i;
 
 /**
  * Deeply censors sensitive keys in log objects with circular reference protection.

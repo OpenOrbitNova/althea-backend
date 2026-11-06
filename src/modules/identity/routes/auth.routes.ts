@@ -2,14 +2,14 @@ import { Router } from 'express';
 import { authController } from '../controllers/auth.controller';
 import { googleAuthController } from '../controllers/google-auth.controller';
 import { githubAuthController } from '../controllers/github-auth.controller';
-import { requireAuth, extractSessionId } from '../../../middleware';
+import { requireAuth, extractSessionId, authRateLimiter } from '../../../middleware';
 import { Session } from '../../sessions/models';
 import { AuthenticationError } from '../../../shared/errors';
 
 const router = Router();
 
-router.post('/register', (req, res, next) => authController.register(req, res, next));
-router.post('/login', (req, res, next) => authController.login(req, res, next));
+router.post('/register', authRateLimiter, (req, res, next) => authController.register(req, res, next));
+router.post('/login', authRateLimiter, (req, res, next) => authController.login(req, res, next));
 router.get('/me', requireAuth, (req, res) => authController.me(req, res));
 
 // ALE-BE-057: Logout Current Session (idempotent, revokes session and refresh tokens)

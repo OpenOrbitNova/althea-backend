@@ -10,3 +10,4 @@ router.use(requireAuth);
 router.get('/', (req, res, next) => loginHistoryController.getLoginHistory(req, res, next));
 
 export { router as loginHistoryRoutes };
+
