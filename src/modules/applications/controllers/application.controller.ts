@@ -252,6 +252,50 @@ export class ApplicationController {
       next(error);
     }
   }
+
+  /**
+   * GET /api/v1/applications/:applicationId/authentication
+   */
+  async getAuthentication(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { applicationId } = req.params;
+      const result = await applicationService.getAuthenticationMethods(applicationId, req.userId!);
+
+      res.status(200).json({
+        status: 'success',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * PATCH /api/v1/applications/:applicationId/authentication
+   */
+  async updateAuthentication(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { applicationId } = req.params;
+      const result = await applicationService.updateAuthenticationMethods(
+        applicationId,
+        req.userId!,
+        req.body,
+        {
+          urc: req.urc,
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        },
+      );
+
+      res.status(200).json({
+        status: 'success',
+        message: 'Authentication methods updated successfully',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const applicationController = new ApplicationController();

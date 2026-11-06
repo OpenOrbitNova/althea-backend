@@ -5,6 +5,7 @@ import {
   ApplicationDocument,
   ApplicationRedirectUri,
   ApplicationAllowedOrigin,
+  AuthMethod,
 } from '../models';
 import {
   CreateApplicationInput,
@@ -13,6 +14,7 @@ import {
   UpdateApplicationSchema,
   AddRedirectUriSchema,
   AddAllowedOriginSchema,
+  UpdateAuthenticationMethodsSchema,
 } from '../dtos/application.dto';
 import { Organization, OrganizationMember } from '../../organizations/models';
 import { hasPermission } from '../../authorization/permissions';
@@ -28,6 +30,7 @@ import {
 import { slugify } from '../../organizations/services/organization.service';
 import { validateAndNormalizeRedirectUri } from '../validators/redirect-uri.validator';
 import { validateAndNormalizeAllowedOrigin } from '../validators/allowed-origin.validator';
+import { providerAvailabilityService } from './provider-availability.service';
 
 export interface RequestContext {
   urc?: string;
@@ -723,6 +726,132 @@ export class ApplicationService {
     });
 
     return { success: true };
+  }
+
+  /**
+   * ALE-BE-028: Get Authentication Methods Configuration for an application
+   */
+  async getAuthenticationMethods(applicationId: string, userId: string) {
+    const { app } = await this.resolveApplicationAndAccess(
+      applicationId,
+      userId,
+      'application:view',
+    );
+
+    const methodsState = providerAvailabilityService.computeState(app.authMethods);
+
+    return {
+      applicationId: app._id.toString(),
+      methods: methodsState,
+    };
+  }
+
+  /**
+   * ALE-BE-028: Update Authentication Methods Configuration for an application
+   */
+  async updateAuthenticationMethods(
+    applicationId: string,
+    userId: string,
+    rawInput: unknown,
+    ctx: RequestContext = {},
+  ) {
+    const logger = getLogger();
+    const parsed = UpdateAuthenticationMethodsSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      throw new ValidationError('Validation failed', parsed.error.issues);
+    }
+
+    const { app, userObjectId } = await this.resolveApplicationAndAccess(
+      applicationId,
+      userId,
+      'application:manage',
+    );
+
+    const updates: { password?: boolean; google?: boolean; github?: boolean } = {};
+    if (parsed.data.password !== undefined) updates.password = parsed.data.password;
+    if (parsed.data.google !== undefined) updates.google = parsed.data.google;
+    if (parsed.data.github !== undefined) updates.github = parsed.data.github;
+    if (parsed.data.methods) {
+      if (parsed.data.methods.password !== undefined) updates.password = parsed.data.methods.password;
+      if (parsed.data.methods.google !== undefined) updates.google = parsed.data.methods.google;
+      if (parsed.data.methods.github !== undefined) updates.github = parsed.data.methods.github;
+    }
+
+    const currentMethods = new Set<AuthMethod>(app.authMethods);
+
+    if (updates.password !== undefined) {
+      if (updates.password) currentMethods.add('PASSWORD');
+      else currentMethods.delete('PASSWORD');
+    }
+
+    if (updates.google !== undefined) {
+      if (updates.google) {
+        if (!providerAvailabilityService.isConfigured('GOOGLE')) {
+          throw new ValidationError(
+            'Cannot enable Google authentication because Google provider is not configured. Configure the provider first.',
+          );
+        }
+        currentMethods.add('GOOGLE');
+      } else {
+        currentMethods.delete('GOOGLE');
+      }
+    }
+
+    if (updates.github !== undefined) {
+      if (updates.github) {
+        if (!providerAvailabilityService.isConfigured('GITHUB')) {
+          throw new ValidationError(
+            'Cannot enable GitHub authentication because GitHub provider is not configured. Configure the provider first.',
+          );
+        }
+        currentMethods.add('GITHUB');
+      } else {
+        currentMethods.delete('GITHUB');
+      }
+    }
+
+    // Business Rule 1: At least one usable authentication method must remain enabled
+    if (currentMethods.size === 0) {
+      throw new ValidationError(
+        'An application must have at least one active authentication method enabled',
+      );
+    }
+
+    const previousMethods = [...app.authMethods];
+    app.authMethods = Array.from(currentMethods);
+    await app.save();
+
+    logger.info(
+      {
+        applicationId: app._id.toString(),
+        previousMethods,
+        updatedMethods: app.authMethods,
+        urc: ctx.urc,
+      },
+      'Application authentication methods updated successfully',
+    );
+
+    await recordAuditEvent({
+      eventType: 'APPLICATION_AUTH_CONFIG_UPDATED',
+      userId: userObjectId,
+      organizationId: app.organizationId,
+      applicationId: app._id,
+      urc: ctx.urc,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      status: 'SUCCESS',
+      metadata: {
+        previousMethods,
+        updatedMethods: app.authMethods,
+      },
+    });
+
+    const methodsState = providerAvailabilityService.computeState(app.authMethods);
+
+    return {
+      applicationId: app._id.toString(),
+      methods: methodsState,
+    };
   }
 }
 

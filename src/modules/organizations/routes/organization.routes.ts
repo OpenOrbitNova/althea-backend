@@ -115,5 +115,17 @@ router.delete(
   (req, res, next) => applicationController.deleteAllowedOrigin(req, res, next),
 );
 
+// Authentication Methods endpoints (ALE-BE-028)
+router.get(
+  '/:organizationId/applications/:applicationId/authentication',
+  requireOrganizationPermission('application:view', 'organizationId'),
+  (req, res, next) => applicationController.getAuthentication(req, res, next),
+);
+router.patch(
+  '/:organizationId/applications/:applicationId/authentication',
+  requireOrganizationPermission('application:manage', 'organizationId'),
+  (req, res, next) => applicationController.updateAuthentication(req, res, next),
+);
+
 export { router as organizationRoutes };
 

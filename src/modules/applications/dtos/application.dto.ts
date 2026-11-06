@@ -57,3 +57,29 @@ export const AddAllowedOriginSchema = z.object({
 
 export type AddAllowedOriginInput = z.infer<typeof AddAllowedOriginSchema>;
 
+export const UpdateAuthenticationMethodsSchema = z
+  .object({
+    password: z.boolean().optional(),
+    google: z.boolean().optional(),
+    github: z.boolean().optional(),
+    methods: z
+      .object({
+        password: z.boolean().optional(),
+        google: z.boolean().optional(),
+        github: z.boolean().optional(),
+      })
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      data.password !== undefined ||
+      data.google !== undefined ||
+      data.github !== undefined ||
+      (data.methods !== undefined && Object.keys(data.methods).length > 0),
+    { message: 'At least one authentication method setting must be provided' },
+  );
+
+export type UpdateAuthenticationMethodsInput = z.infer<
+  typeof UpdateAuthenticationMethodsSchema
+>;
+

@@ -827,6 +827,64 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/v1/applications/{applicationId}/authentication': {
+      get: {
+        summary: 'ALE-BE-028: Get application authentication methods configuration',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'applicationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        responses: {
+          '200': { description: 'Authentication methods configuration retrieved successfully' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+      patch: {
+        summary: 'ALE-BE-028: Update application authentication methods configuration',
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+          {
+            name: 'applicationId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  password: { type: 'boolean' },
+                  google: { type: 'boolean' },
+                  github: { type: 'boolean' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Authentication methods updated successfully' },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '403': { description: 'Forbidden' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
   },
   components: {
     parameters: {

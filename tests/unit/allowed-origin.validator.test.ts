@@ -73,3 +73,4 @@ describe('ALE-BE-027: Allowed Origin Validator', () => {
     );
   });
 });
+

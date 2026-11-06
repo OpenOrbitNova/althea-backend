@@ -33,5 +33,13 @@ router.delete('/:applicationId/allowed-origins/:originId', (req, res, next) =>
   applicationController.deleteAllowedOrigin(req, res, next),
 );
 
+// Authentication Methods routes (ALE-BE-028)
+router.get('/:applicationId/authentication', (req, res, next) =>
+  applicationController.getAuthentication(req, res, next),
+);
+router.patch('/:applicationId/authentication', (req, res, next) =>
+  applicationController.updateAuthentication(req, res, next),
+);
+
 export { router as applicationRoutes };
 

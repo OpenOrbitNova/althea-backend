@@ -90,3 +90,4 @@ export function validateAndNormalizeAllowedOrigin(rawOrigin: string): string {
 
   return normalized;
 }
+

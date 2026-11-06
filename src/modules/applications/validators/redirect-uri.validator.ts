@@ -86,3 +86,4 @@ export function validateAndNormalizeRedirectUri(rawUri: string): string {
 export function matchRedirectUri(registeredUri: string, requestUri: string): boolean {
   return registeredUri === requestUri;
 }
+
