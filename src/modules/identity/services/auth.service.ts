@@ -1,6 +1,6 @@
-import { v4 as uuidv4 } from 'uuid';
 import { User, PasswordCredential } from '../models';
 import { Session } from '../../sessions/models';
+import { sessionService } from '../../sessions/services';
 import { recordAuditEvent } from '../../audit';
 import { hashPassword } from '../../../infrastructure/crypto';
 import {
@@ -276,19 +276,14 @@ export class AuthService {
     // Successful login: reset failed attempts
     await credential.resetFailedAttempts();
 
-    // Create canonical Alethia Session (7 days validity)
-    const sessionId = `ses_${uuidv4().replace(/-/g, '')}`;
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-    const session = await Session.create({
-      sessionId,
+    // Centralized Session Creation (ALE-BE-051)
+    const session = await sessionService.createSession({
       userId: user._id,
-      status: 'ACTIVE',
+      user,
       ipAddress: ctx.ipAddress,
       userAgent: ctx.userAgent,
       device: ctx.device,
-      lastActiveAt: new Date(),
-      expiresAt,
+      ctx,
     });
 
     // Record successful audit event

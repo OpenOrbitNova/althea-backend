@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { Types } from 'mongoose';
 import { Application, ApplicationRedirectUri } from '../../applications/models';
-import { Session } from '../../sessions/models';
+import { sessionService } from '../../sessions/services';
 import { AuditLog } from '../../audit/models';
 import { googleProvider } from '../google/google.provider';
 import { providerConfigService } from './provider-config.service';
@@ -190,18 +190,19 @@ export class GoogleAuthService {
       userAgent: params.userAgent,
     });
 
-    // 6. Establish Alethia session
-    const sessionId = `ses_${crypto.randomUUID().replace(/-/g, '')}`;
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
-
-    const session = await Session.create({
-      sessionId,
+    // 6. Establish centralized Alethia session (ALE-BE-051)
+    const session = await sessionService.createSession({
       userId: user._id,
-      status: 'ACTIVE',
+      user,
+      applicationId: app._id,
+      organizationId: app.organizationId,
       ipAddress: params.ipAddress,
       userAgent: params.userAgent,
-      lastActiveAt: new Date(),
-      expiresAt,
+      ctx: {
+        urc: params.urc,
+        ipAddress: params.ipAddress,
+        userAgent: params.userAgent,
+      },
     });
 
     // 7. Audit log

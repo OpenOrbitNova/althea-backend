@@ -253,6 +253,163 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/v1/users/me/sessions': {
+      get: {
+        summary: 'ALE-BE-052: List Active Sessions',
+        description: 'Retrieves safe session metadata for all active sessions belonging to the authenticated user.',
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        responses: {
+          '200': {
+            description: 'List of active user sessions',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        sessions: {
+                          type: 'array',
+                          items: {
+                            type: 'object',
+                            properties: {
+                              sessionId: { type: 'string', example: 'ses_1234567890abcdef' },
+                              application: {
+                                type: 'object',
+                                properties: {
+                                  id: { type: 'string', example: 'app_123' },
+                                  name: { type: 'string', example: 'Acme Storefront' },
+                                  slug: { type: 'string', example: 'acme-storefront' },
+                                },
+                              },
+                              device: {
+                                type: 'object',
+                                properties: {
+                                  type: { type: 'string', example: 'desktop' },
+                                  browser: { type: 'string', example: 'Chrome' },
+                                  os: { type: 'string', example: 'macOS' },
+                                },
+                              },
+                              ipAddress: { type: 'string', example: '127.0.0.1' },
+                              createdAt: { type: 'string', format: 'date-time' },
+                              lastActiveAt: { type: 'string', format: 'date-time' },
+                              expiresAt: { type: 'string', format: 'date-time' },
+                              status: { type: 'string', example: 'ACTIVE' },
+                              current: { type: 'boolean', example: true },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+        },
+      },
+    },
+    '/api/v1/users/me/sessions/{sessionId}': {
+      delete: {
+        summary: 'ALE-BE-053: Revoke Individual Session',
+        description: 'Revokes a specific session belonging to the authenticated user and invalidates associated refresh tokens.',
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        parameters: [
+          {
+            name: 'sessionId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'The unique session identifier',
+          },
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        responses: {
+          '200': {
+            description: 'Session revoked successfully',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        message: { type: 'string', example: 'Session revoked successfully' },
+                        sessionId: { type: 'string', example: 'ses_1234567890abcdef' },
+                        isCurrentSession: { type: 'boolean', example: false },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+          '404': { $ref: '#/components/responses/NotFoundError' },
+        },
+      },
+    },
+    '/api/v1/users/me/sessions/revoke-all': {
+      post: {
+        summary: 'ALE-BE-054: Revoke All Sessions',
+        description: 'Terminates all active sessions belonging to the authenticated user and invalidates all associated refresh tokens.',
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        parameters: [
+          { $ref: '#/components/parameters/urcHeader' },
+          { $ref: '#/components/parameters/uniqueReferenceCodeHeader' },
+          { $ref: '#/components/parameters/clientTimestampHeader' },
+        ],
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  excludeCurrentSession: { type: 'boolean', example: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'All sessions revoked successfully',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        message: { type: 'string', example: 'All active sessions revoked successfully' },
+                        revokedCount: { type: 'integer', example: 3 },
+                        currentSessionRevoked: { type: 'boolean', example: false },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { $ref: '#/components/responses/AuthenticationError' },
+        },
+      },
+    },
     '/.well-known/jwks.json': {
       get: {
         summary: 'ALE-BE-044: JSON Web Key Set (JWKS) endpoint',

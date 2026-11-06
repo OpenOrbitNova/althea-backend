@@ -21,6 +21,7 @@ import { organizationRoutes } from './modules/organizations';
 import { applicationRoutes } from './modules/applications';
 import { oauthRoutes } from './modules/oauth';
 import { wellKnownRoutes } from './modules/signing';
+import { sessionRoutes } from './modules/sessions';
 import { openApiSpec } from './docs/openapi';
 
 export function createApp(): Application {
@@ -115,6 +116,7 @@ export function createApp(): Application {
   // Domain API Routes
   app.use('/api/v1/auth', authRoutes);
   app.use('/api/v1/users/me/identities', accountLinkingRoutes);
+  app.use('/api/v1/users/me/sessions', sessionRoutes);
   app.use('/api/v1/organizations', organizationRoutes);
   app.use('/api/v1/applications', applicationRoutes);
   app.use('/oauth', oauthRoutes);

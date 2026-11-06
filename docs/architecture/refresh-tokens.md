@@ -126,3 +126,4 @@ Token Refresh (POST /oauth/token, grant_type=refresh_token, refresh_token=RT1)
     "scope": "openid profile offline_access"
   }
   ```
+
