@@ -229,3 +229,4 @@ describe('Wildcard Epic: Multi-Provider Identity Resolution Suite (WILD-024)', (
     expect(result.duplicates[0].id).toBe(user2Id.toString());
   });
 });
+

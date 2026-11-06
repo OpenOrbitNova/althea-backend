@@ -326,6 +326,86 @@ export const openApiSpec = {
         },
       },
     },
+    '/oauth/token': {
+      post: {
+        summary: 'ALE-BE-039: OAuth 2.0 / OpenID Connect Token Endpoint',
+        requestBody: {
+          required: true,
+          content: {
+            'application/x-www-form-urlencoded': {
+              schema: {
+                type: 'object',
+                required: ['grant_type', 'code', 'redirect_uri', 'client_id'],
+                properties: {
+                  grant_type: { type: 'string', example: 'authorization_code' },
+                  code: { type: 'string', example: 'ac_AbCdEf1234...' },
+                  redirect_uri: { type: 'string', example: 'https://client.example.com/callback' },
+                  client_id: { type: 'string', example: 'alethia_app_123...' },
+                  code_verifier: { type: 'string', example: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk' },
+                },
+              },
+            },
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['grant_type', 'code', 'redirect_uri', 'client_id'],
+                properties: {
+                  grant_type: { type: 'string', example: 'authorization_code' },
+                  code: { type: 'string', example: 'ac_AbCdEf1234...' },
+                  redirect_uri: { type: 'string', example: 'https://client.example.com/callback' },
+                  client_id: { type: 'string', example: 'alethia_app_123...' },
+                  code_verifier: { type: 'string', example: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Token response with access_token, id_token, and optional refresh_token',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    access_token: { type: 'string', example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6ImF0K2p3dCJ9...' },
+                    token_type: { type: 'string', example: 'Bearer' },
+                    expires_in: { type: 'integer', example: 900 },
+                    refresh_token: { type: 'string', example: 'rt_123...' },
+                    id_token: { type: 'string', example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' },
+                    scope: { type: 'string', example: 'openid profile email' },
+                  },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'OAuth error response per RFC 6749 Section 5.2',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    error: {
+                      type: 'string',
+                      enum: [
+                        'invalid_request',
+                        'invalid_client',
+                        'invalid_grant',
+                        'unauthorized_client',
+                        'unsupported_grant_type',
+                        'invalid_scope',
+                      ],
+                    },
+                    error_description: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
     '/api/v1/oauth/transactions/{transactionId}': {
       get: {
         summary: 'ALE-FE-015: Retrieve safe transaction details for hosted authorization page',

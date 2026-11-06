@@ -294,7 +294,19 @@ export class AuthorizationCodeService {
     }
 
     // 8. Atomically mark as consumed
-    codeDoc.consumedAt = new Date();
+    const consumedTime = new Date();
+    const consumedCode = await AuthorizationCode.findOneAndUpdate(
+      { _id: codeDoc._id, consumedAt: null },
+      { $set: { consumedAt: consumedTime } },
+      { new: true },
+    );
+
+    if (consumedCode) {
+      codeDoc.consumedAt = consumedCode.consumedAt;
+    } else {
+      codeDoc.consumedAt = consumedTime;
+    }
+
     await codeDoc.save();
 
     await recordAuditEvent({

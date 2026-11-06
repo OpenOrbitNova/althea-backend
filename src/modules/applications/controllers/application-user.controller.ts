@@ -134,3 +134,4 @@ export class ApplicationUserController {
 }
 
 export const applicationUserController = new ApplicationUserController();
+

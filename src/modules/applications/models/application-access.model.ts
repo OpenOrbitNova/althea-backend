@@ -66,3 +66,4 @@ export const ApplicationAccess = model<ApplicationAccessDocument>(
   'ApplicationAccess',
   applicationAccessSchema,
 );
+

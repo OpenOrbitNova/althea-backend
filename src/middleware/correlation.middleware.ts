@@ -34,13 +34,15 @@ export function validateCorrelationHeaders(req: Request, res: Response, next: Ne
   const clientTimestampHeader =
     req.headers['clienttimestamp'] ?? req.headers['clienttimestamp'.toLowerCase()];
 
-  // External OAuth callbacks (e.g., GitHub, Google) are browser navigations redirected from 3rd-party identity providers
+  // External OAuth endpoints (e.g., callbacks, token endpoint) are accessed by standard OAuth clients
   // and cannot contain internal correlation headers. Auto-generate or populate correlation metadata.
   const normalizedPath = (req.originalUrl || req.path || '').split('?')[0];
-  const isOAuthCallback =
-    normalizedPath.includes('/auth/') && normalizedPath.endsWith('/callback');
+  const isExternalOAuthEndpoint =
+    (normalizedPath.includes('/auth/') && normalizedPath.endsWith('/callback')) ||
+    normalizedPath === '/oauth/token' ||
+    normalizedPath === '/api/v1/oauth/token';
 
-  if (isOAuthCallback) {
+  if (isExternalOAuthEndpoint) {
     const urc =
       typeof urcHeader === 'string' && UUID_V4_REGEX.test(urcHeader.trim())
         ? urcHeader.trim()

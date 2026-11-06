@@ -20,6 +20,11 @@ describe('Epic 13: Authorization Code Lifecycle (ALE-BE-037)', () => {
     vi.restoreAllMocks();
     vi.spyOn(mongoose.connection, 'readyState', 'get').mockReturnValue(1 as unknown as 0);
     vi.spyOn(AuditLog, 'create').mockResolvedValue({} as any);
+    vi.spyOn(AuthorizationCode, 'findOneAndUpdate').mockImplementation(((filter: any, update: any) => {
+      return Promise.resolve({
+        consumedAt: update?.$set?.consumedAt || new Date(),
+      });
+    }) as any);
   });
 
   describe('Code Generation & Cryptographic Entropy', () => {

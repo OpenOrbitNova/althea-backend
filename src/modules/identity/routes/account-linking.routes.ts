@@ -12,3 +12,4 @@ router.delete('/:provider', (req, res, next) => accountLinkingController.unlinkP
 router.get('/duplicates', (req, res, next) => accountLinkingController.getDuplicates(req, res, next));
 
 export { router as accountLinkingRoutes };
+

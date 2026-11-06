@@ -98,3 +98,4 @@ export const ApplicationSession = model<ApplicationSessionDocument>(
   'ApplicationSession',
   applicationSessionSchema,
 );
+
