@@ -143,6 +143,7 @@ describe('Epic 15: JWKS and OIDC Discovery Endpoints (ALE-BE-044 & ALE-BE-045)',
       expect(config.issuer).toBeDefined();
       expect(config.authorization_endpoint).toBe(`${config.issuer}/oauth/authorize`);
       expect(config.token_endpoint).toBe(`${config.issuer}/oauth/token`);
+      expect(config.userinfo_endpoint).toBe(`${config.issuer}/oauth/userinfo`);
       expect(config.jwks_uri).toBe(`${config.issuer}/.well-known/jwks.json`);
 
       // Protocols and algorithms
@@ -245,3 +246,4 @@ describe('Epic 15: JWKS and OIDC Discovery Endpoints (ALE-BE-044 & ALE-BE-045)',
     });
   });
 });
+

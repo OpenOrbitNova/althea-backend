@@ -21,6 +21,7 @@ export class DiscoveryController {
       issuer,
       authorization_endpoint: `${issuer}/oauth/authorize`,
       token_endpoint: `${issuer}/oauth/token`,
+      userinfo_endpoint: `${issuer}/oauth/userinfo`,
       jwks_uri: `${issuer}/.well-known/jwks.json`,
       response_types_supported: ['code'],
       grant_types_supported: ['authorization_code', 'refresh_token'],
@@ -62,3 +63,4 @@ export class DiscoveryController {
 }
 
 export const discoveryController = new DiscoveryController();
+

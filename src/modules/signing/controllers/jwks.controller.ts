@@ -30,3 +30,4 @@ export class JwksController {
 }
 
 export const jwksController = new JwksController();
+

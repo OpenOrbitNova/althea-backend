@@ -72,3 +72,4 @@ GENERATED ──► ACTIVE ──► RETIRING ──► RETIRED
    - `toJSON` on `SigningKey` schema deletes `privateKeyEncrypted`.
    - Schema defines `select: false` on `privateKeyEncrypted`.
    - `getPublishableKeys()` calls `export({ format: 'jwk' })` on `crypto.KeyObject` representing only the public key.
+

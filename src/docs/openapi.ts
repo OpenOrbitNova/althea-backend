@@ -484,6 +484,58 @@ export const openApiSpec = {
         },
       },
     },
+    '/oauth/userinfo': {
+      get: {
+        summary: 'ALE-BE-046: OpenID Connect UserInfo endpoint',
+        description: 'Returns claims about the authenticated user based on the scopes granted to the access token.',
+        parameters: [
+          {
+            name: 'Authorization',
+            in: 'header',
+            required: true,
+            schema: { type: 'string', example: 'Bearer eyJhbGciOiJSUzI1NiIs...' },
+            description: 'Bearer access token issued by Alethia',
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'OIDC UserInfo claims',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['sub'],
+                  properties: {
+                    sub: { type: 'string', example: '672b1234567890abcdef1234' },
+                    name: { type: 'string', example: 'Faizan Khan' },
+                    given_name: { type: 'string', example: 'Faizan' },
+                    family_name: { type: 'string', example: 'Khan' },
+                    preferred_username: { type: 'string', example: 'faizan' },
+                    picture: { type: 'string', example: 'https://example.com/avatar.png' },
+                    email: { type: 'string', example: 'faizan@example.com' },
+                    email_verified: { type: 'boolean', example: true },
+                  },
+                },
+              },
+            },
+          },
+          '401': {
+            description: 'Unauthorized - invalid, missing, or expired access token',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    error: { type: 'string', example: 'invalid_token' },
+                    error_description: { type: 'string', example: 'Invalid or expired access token' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
     '/api/v1/oauth/transactions/{transactionId}': {
       get: {
         summary: 'ALE-FE-015: Retrieve safe transaction details for hosted authorization page',

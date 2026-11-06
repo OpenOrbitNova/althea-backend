@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { oauthController } from '../controllers/oauth.controller';
 import { tokenController } from '../controllers/token.controller';
+import { oidcRoutes } from '../../oidc/routes/oidc.routes';
 
 const router = Router();
 
@@ -10,6 +11,9 @@ router.post('/authorize', (req, res, next) => oauthController.authorize(req, res
 
 // OAuth 2.0 / OIDC Token Endpoint (ALE-BE-039)
 router.post('/token', (req, res, next) => tokenController.exchange(req, res, next));
+
+// OpenID Connect UserInfo Endpoint (ALE-BE-046)
+router.use('/', oidcRoutes);
 
 // Hosted Authorization Transaction Endpoints (ALE-FE-015, ALE-FE-016, ALE-FE-017)
 router.get('/transactions/:transactionId', (req, res, next) =>

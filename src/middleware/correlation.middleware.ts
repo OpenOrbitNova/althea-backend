@@ -41,6 +41,7 @@ export function validateCorrelationHeaders(req: Request, res: Response, next: Ne
     (normalizedPath.includes('/auth/') && normalizedPath.endsWith('/callback')) ||
     normalizedPath === '/oauth/token' ||
     normalizedPath === '/api/v1/oauth/token' ||
+    normalizedPath.endsWith('/userinfo') ||
     normalizedPath.includes('/.well-known/') ||
     normalizedPath.endsWith('/jwks.json') ||
     normalizedPath.endsWith('/openid-configuration');
