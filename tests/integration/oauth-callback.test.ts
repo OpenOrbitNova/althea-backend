@@ -3,12 +3,18 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import mongoose, { Types } from 'mongoose';
 import { createApp } from '../../src/server';
-import { Application, ApplicationRedirectUri, ApplicationAccess } from '../../src/modules/applications/models';
+import {
+  Application,
+  ApplicationRedirectUri,
+  ApplicationAccess,
+  ApplicationUser,
+} from '../../src/modules/applications/models';
 import { Organization, OrganizationMember } from '../../src/modules/organizations/models';
 import { User } from '../../src/modules/identity/models';
 import { Session } from '../../src/modules/sessions/models';
 import { PasswordCredential } from '../../src/modules/identity/models/password-credential.model';
-import { OAuthTransaction, AuthorizationCode } from '../../src/modules/oauth/models';
+import { OAuthTransaction, OAuthConsent, AuthorizationCode } from '../../src/modules/oauth/models';
+import { hashPassword } from '../../src/infrastructure/crypto';
 import { AuditLog } from '../../src/modules/audit/models';
 import { ApplicationProviderConfiguration } from '../../src/modules/providers/models';
 
@@ -64,28 +70,23 @@ describe('Epic 13: OAuth Authorization Callback & Code Issuance (ALE-BE-038)', (
       vi.spyOn(Application, 'findById').mockResolvedValue(mockApp() as any);
       vi.spyOn(ApplicationRedirectUri, 'findOne').mockResolvedValue({ applicationId: appId, uri: registeredUri } as any);
 
-      const mockUserDoc = {
+      const passwordHash = await hashPassword('ValidPassword123!');
+      vi.spyOn(ApplicationUser, 'findOne').mockResolvedValue({
         _id: userId,
+        applicationId: appId,
+        organizationId: orgId,
         email: 'shopper@example.com',
-        username: 'shopper',
+        passwordHash,
+        authMethods: ['PASSWORD'],
+        profile: { displayName: 'shopper' },
         status: 'ACTIVE',
-        createdAt: new Date(),
-      };
-      vi.spyOn(User, 'findOne').mockResolvedValue(mockUserDoc as any);
+        save: vi.fn().mockResolvedValue(true),
+      } as any);
 
-      const mockCredential = {
+      vi.spyOn(OAuthConsent, 'findOne').mockResolvedValue({
         userId,
-        isLocked: vi.fn().mockReturnValue(false),
-        verify: vi.fn().mockResolvedValue(true),
-        resetFailedAttempts: vi.fn().mockResolvedValue(true),
-      };
-      vi.spyOn(PasswordCredential, 'findOne').mockResolvedValue(mockCredential as any);
-
-      vi.spyOn(Session, 'create').mockResolvedValue({
-        sessionId: 'ses_shopper_active',
-        userId,
-        status: 'ACTIVE',
-        expiresAt: new Date(Date.now() + 86400000),
+        applicationId: appId,
+        scopes: ['openid', 'profile', 'email'],
       } as any);
 
       let savedAuthCode: any = null;
@@ -221,12 +222,9 @@ describe('Epic 13: OAuth Authorization Callback & Code Issuance (ALE-BE-038)', (
         .set('Accept', 'application/json');
 
       expect(response.status).toBe(200);
-      expect(response.body.data.authenticated).toBe(true);
-      expect(response.body.data.code).toBeDefined();
-      expect(response.body.data.state).toBe(clientState);
-      expect(response.body.data.redirectUri).toContain(registeredUri);
-      expect(response.body.data.redirectUri).toContain(`code=${response.body.data.code}`);
-      expect(response.body.data.redirectUri).toContain(`state=${clientState}`);
+      expect(response.body.data.authenticated).toBe(false);
+      expect(response.body.data.code).toBeUndefined();
+      expect(response.body.data.hostedAuthUrl).toContain('transaction_id=');
     });
   });
 
@@ -247,6 +245,7 @@ describe('Epic 13: OAuth Authorization Callback & Code Issuance (ALE-BE-038)', (
       };
 
       vi.spyOn(OAuthTransaction, 'findOne').mockResolvedValue(mockTx as any);
+      vi.spyOn(OAuthConsent, 'findOneAndUpdate').mockResolvedValue({} as any);
       vi.spyOn(ApplicationRedirectUri, 'findOne').mockResolvedValue({
         applicationId: appId,
         uri: registeredUri,

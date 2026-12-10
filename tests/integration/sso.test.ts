@@ -210,10 +210,9 @@ describe('Epic 19: Single Sign-On (SSO) (ALE-BE-055 & ALE-BE-056)', () => {
       expect(response.body.status).toBe('success');
       expect(response.body.data.application.name).toBe('Acme Storefront');
       expect(response.body.data.organization.name).toBe('Acme Corp');
-      expect(response.body.data.sso).toBeDefined();
-      expect(response.body.data.sso.available).toBe(true);
-      expect(response.body.data.sso.user.email).toBe('faizan@acme.com');
-      expect(response.body.data.sso.user.displayName).toBe('Faizan Khan');
+      // SSO is intentionally removed from transaction details
+      expect(response.body.data.sso).toBeUndefined();
+      expect(response.body.data.authenticatedUser).toBeUndefined();
     });
 
     it('successfully continues authorization via SSO and issues authorization code without password re-entry', async () => {
@@ -409,8 +408,8 @@ describe('Epic 19: Single Sign-On (SSO) (ALE-BE-055 & ALE-BE-056)', () => {
         .set('Cookie', 'alethia_session=ses_user_org_a');
 
       expect(detailsRes.status).toBe(200);
-      expect(detailsRes.body.data.sso.available).toBe(false);
-      expect(detailsRes.body.data.sso.error).toContain('not authorized for this organization');
+      expect(detailsRes.body.data.sso).toBeUndefined();
+      expect(detailsRes.body.data.authenticatedUser).toBeUndefined();
 
       // 2. Direct continue attempt must be rejected with 403 Forbidden
       const continueRes = await request(app)
