@@ -1,0 +1,46 @@
+name: PR Checks (Release & master)
+
+on:
+  pull_request:
+    branches:
+      - Release
+      - master
+
+concurrency:
+  group: pr-checks-backend-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Test & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        env:
+          APP_ENV: test
+          NODE_ENV: test
+          PORT: '5001'
+          MONGODB_URI: mongodb://localhost:27017/aletheia
+          JWT_KEY_ID: alethia-ci-key-1
+          ENCRYPTION_KEY: ci_test_encryption_key_minimum_32_characters_long
+          CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+          FRONTEND_URL: http://localhost:3000
+          AUTH_BASE_URL: http://localhost:5001
+          LOG_LEVEL: error
+        run: npm test
+
+      - name: Build TypeScript
+        run: npm run build

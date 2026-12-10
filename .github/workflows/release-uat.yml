@@ -4,14 +4,11 @@ on:
   push:
     branches:
       - Release
-  pull_request:
-    branches:
-      - Release
   workflow_dispatch:
 
 concurrency:
   group: uat-backend-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   test-and-build:
