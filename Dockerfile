@@ -23,7 +23,9 @@ RUN npm ci --only=production
 
 COPY --from=builder /app/dist ./dist
 
+ARG ENV_FILE=alethia-backend-uat.env
+COPY ${ENV_FILE} ./.env
+
 EXPOSE 5001
 
 CMD ["node", "dist/server.js"]
-

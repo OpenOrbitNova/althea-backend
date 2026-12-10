@@ -1,10 +1,14 @@
-name: UAT CI/CD (Release -> Coolify)
+name: UAT CI/CD (Release -> GHCR -> Coolify)
 
 on:
   push:
     branches:
       - Release
   workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
 
 concurrency:
   group: uat-backend-${{ github.ref }}
@@ -45,14 +49,53 @@ jobs:
       - name: Build TypeScript
         run: npm run build
 
-  deploy-uat:
-    name: Deploy to Coolify (UAT)
+  build-and-deploy-uat:
+    name: Build Image & Deploy to Coolify (UAT)
     needs: test-and-build
     if: github.ref == 'refs/heads/Release' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     environment: uat
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=uat
+            type=sha,prefix=uat-
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            ENV_FILE=alethia-backend-uat.env
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
       - name: Trigger Coolify Deployment
         env:
           COOLIFY_WEBHOOK_URL: ${{ secrets.COOLIFY_UAT_WEBHOOK_URL }}
