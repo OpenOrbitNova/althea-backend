@@ -38,6 +38,7 @@ export function validateCorrelationHeaders(req: Request, res: Response, next: Ne
   // and browsers directly, and cannot contain internal correlation headers. Auto-generate or populate correlation metadata.
   const normalizedPath = (req.originalUrl || req.path || '').split('?')[0];
   const isExternalOAuthEndpoint =
+    normalizedPath === '/health' ||
     normalizedPath.startsWith('/oauth') ||
     normalizedPath.startsWith('/api/v1/oauth') ||
     normalizedPath.startsWith('/oidc') ||
