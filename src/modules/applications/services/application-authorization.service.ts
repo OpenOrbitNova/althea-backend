@@ -405,3 +405,4 @@ export class ApplicationAuthorizationService {
 }
 
 export const applicationAuthorizationService = new ApplicationAuthorizationService();
+

@@ -6,6 +6,7 @@ import { ValidationError } from '../../../shared/errors';
 export interface CreateTransactionParams {
   provider: string;
   applicationId: string | Types.ObjectId;
+  oauthTransactionId?: string;
   redirectUri?: string;
   ttlSeconds?: number;
 }
@@ -34,6 +35,7 @@ export class AuthTransactionService {
       nonce,
       provider: params.provider.trim().toUpperCase(),
       applicationId: appObjectId,
+      oauthTransactionId: params.oauthTransactionId,
       redirectUri: params.redirectUri,
       consumed: false,
       expiresAt,

@@ -32,11 +32,13 @@ router.post('/logout', async (req, res, next) => {
 });
 
 // Google Authentication routes (ALE-BE-032 & ALE-BE-033)
+router.get('/google', (req, res, next) => googleAuthController.authorize(req, res, next));
 router.get('/google/authorize', (req, res, next) => googleAuthController.authorize(req, res, next));
 router.post('/google/authorize', (req, res, next) => googleAuthController.authorize(req, res, next));
 router.get('/google/callback', (req, res, next) => googleAuthController.callback(req, res, next));
 
 // GitHub Authentication routes (ALE-BE-034)
+router.get('/github', (req, res, next) => githubAuthController.authorize(req, res, next));
 router.get('/github/authorize', (req, res, next) => githubAuthController.authorize(req, res, next));
 router.post('/github/authorize', (req, res, next) => githubAuthController.authorize(req, res, next));
 router.get('/github/callback', (req, res, next) => githubAuthController.callback(req, res, next));

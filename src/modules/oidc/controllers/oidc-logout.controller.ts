@@ -39,7 +39,8 @@ export class OidcLogoutController {
       }
 
       // If browser navigation requesting HTML, redirect to login page
-      if (req.accepts('html') && !req.accepts('json')) {
+      const prefersHtml = req.headers.accept?.includes('text/html') || req.accepts(['json', 'html']) === 'html';
+      if (prefersHtml) {
         const authBaseUrl = getConfig().AUTH_BASE_URL || '';
         return res.redirect(`${authBaseUrl}/login?logged_out=true`);
       }

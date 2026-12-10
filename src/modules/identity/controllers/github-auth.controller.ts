@@ -9,6 +9,7 @@ export class GithubAuthController {
   async authorize(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const applicationId = (req.query.applicationId || req.body?.applicationId) as string;
+      const oauthTransactionId = (req.query.oauthTransactionId || req.body?.oauthTransactionId) as string | undefined;
       const redirectUri = (req.query.redirectUri || req.body?.redirectUri) as string | undefined;
 
       const protocol = (req.headers['x-forwarded-proto'] || req.protocol || 'http') as string;
@@ -17,12 +18,14 @@ export class GithubAuthController {
 
       const result = await githubAuthService.initiateGithubAuth({
         applicationId,
+        oauthTransactionId,
         redirectUri,
         callbackBaseUrl,
       });
 
       // If client requests HTML and GET request, redirect directly to GitHub
-      if (req.method === 'GET' && req.accepts('html') && !req.accepts('json')) {
+      const prefersHtml = req.headers.accept?.includes('text/html') || req.accepts(['json', 'html']) === 'html';
+      if (req.method === 'GET' && prefersHtml) {
         return res.redirect(result.authorizationUrl);
       }
 
@@ -64,19 +67,12 @@ export class GithubAuthController {
         userAgent: req.headers['user-agent'],
       });
 
-      // Set standard session cookie
-      res.cookie('alethia_session', result.session.sessionId, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        expires: result.session.expiresAt,
-      });
+      // SSO cookie is removed to ensure application session isolation
 
-      // If original application redirectUri exists and client is browser, redirect back with session_id
-      if (result.redirectUri && req.accepts('html') && !req.accepts('json')) {
-        const dest = new URL(result.redirectUri);
-        dest.searchParams.set('session_id', result.session.sessionId);
-        return res.redirect(dest.toString());
+      // If redirectUri exists and client is browser, redirect back
+      const prefersHtml = req.headers.accept?.includes('text/html') || req.accepts(['json', 'html']) === 'html';
+      if (result.redirectUri && prefersHtml) {
+        return res.redirect(result.redirectUri);
       }
 
       res.status(200).json({

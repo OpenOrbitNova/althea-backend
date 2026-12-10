@@ -3,6 +3,8 @@ import { Types } from 'mongoose';
 import { Application, ApplicationRedirectUri } from '../../applications/models';
 import { sessionService } from '../../sessions/services';
 import { AuditLog } from '../../audit/models';
+import { OAuthTransaction, OAuthConsent, HostedLoginSession } from '../../oauth/models';
+import { authorizationCodeService } from '../../oauth/services/authorization-code.service';
 import { githubProvider } from '../github/github.provider';
 import { providerConfigService } from './provider-config.service';
 import { authTransactionService } from './auth-transaction.service';
@@ -20,6 +22,7 @@ import { getLogger } from '../../../config';
 
 export interface InitiateGithubAuthParams {
   applicationId: string;
+  oauthTransactionId?: string;
   redirectUri?: string;
   callbackBaseUrl: string;
 }
@@ -104,6 +107,7 @@ export class GithubAuthService {
     const transaction = await authTransactionService.createTransaction({
       provider: 'GITHUB',
       applicationId: app._id,
+      oauthTransactionId: params.oauthTransactionId,
       redirectUri: params.redirectUri,
     });
 
@@ -274,6 +278,169 @@ export class GithubAuthService {
       },
       '[GithubAuthService] GitHub authentication completed successfully',
     );
+
+    // If linked to an OAuth authorization transaction, evaluate consent and construct OAuth redirect
+    if (transaction.oauthTransactionId) {
+      const oauthTx = await OAuthTransaction.findOne({
+        transactionId: transaction.oauthTransactionId,
+      });
+
+      if (oauthTx) {
+        oauthTx.userId = user._id;
+        oauthTx.authenticationStatus = 'AUTHENTICATED';
+        oauthTx.authorizationStatus = 'AUTHORIZED';
+        await oauthTx.save();
+
+        const consent = await OAuthConsent.findOne({
+          userId: user._id,
+          applicationId: app._id,
+        });
+
+        const hasConsentedAllScopes =
+          consent && oauthTx.scopes.every((s) => consent.scopes.includes(s));
+
+        const frontendBaseUrl = (process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '');
+
+        if (!hasConsentedAllScopes) {
+          // Direct user to GitHub/Google-style consent page
+          return {
+            session: {
+              sessionId: session.sessionId,
+              expiresAt: session.expiresAt,
+            },
+            user: {
+              id: user._id.toString(),
+              email: user.email,
+              displayName: user.displayName,
+              avatarUrl: user.avatarUrl,
+            },
+            redirectUri: `${frontendBaseUrl}/oauth/authorize?transaction_id=${encodeURIComponent(oauthTx.transactionId)}&consent_required=true`,
+          };
+        }
+
+        // Already consented: issue authorization code and redirect to application callback
+        const { rawCode } = await authorizationCodeService.generateCode({
+          clientId: oauthTx.clientId,
+          applicationId: oauthTx.applicationId,
+          organizationId: app.organizationId,
+          userId: user._id,
+          sessionId: session.sessionId,
+          redirectUri: oauthTx.redirectUri,
+          scopes: oauthTx.scopes,
+          transactionId: oauthTx.transactionId,
+          codeChallenge: oauthTx.codeChallenge,
+          codeChallengeMethod: oauthTx.codeChallengeMethod,
+          ctx: {
+            urc: params.urc,
+            ipAddress: params.ipAddress,
+            userAgent: params.userAgent,
+          },
+        });
+
+        oauthTx.authorizationStatus = 'COMPLETED';
+        await oauthTx.save();
+
+        const destUrl = new URL(oauthTx.redirectUri);
+        destUrl.searchParams.set('code', rawCode);
+        if (oauthTx.state) destUrl.searchParams.set('state', oauthTx.state);
+
+        return {
+          session: {
+            sessionId: session.sessionId,
+            expiresAt: session.expiresAt,
+          },
+          user: {
+            id: user._id.toString(),
+            email: user.email,
+            displayName: user.displayName,
+            avatarUrl: user.avatarUrl,
+          },
+          redirectUri: destUrl.toString(),
+        };
+      }
+
+      // Check if linked to a Hosted Login Session (Epic 28)
+      const hostedSession = await HostedLoginSession.findOne({
+        $or: [
+          { sessionId: transaction.oauthTransactionId },
+          { bootstrapToken: transaction.oauthTransactionId },
+        ],
+      });
+
+      if (hostedSession && hostedSession.status !== 'COMPLETED') {
+        hostedSession.authenticatedUserId = user._id;
+        await hostedSession.save();
+
+        const consent = await OAuthConsent.findOne({
+          userId: user._id,
+          applicationId: app._id,
+        });
+
+        const scopes = ['openid', 'profile', 'email'];
+        const hasConsentedAllScopes =
+          consent && scopes.every((s) => consent.scopes.includes(s));
+
+        const frontendBaseUrl = (process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '');
+
+        if (!hasConsentedAllScopes) {
+          // Direct user to consent screen preserving bootstrapToken
+          return {
+            session: {
+              sessionId: session.sessionId,
+              expiresAt: session.expiresAt,
+            },
+            user: {
+              id: user._id.toString(),
+              email: user.email,
+              displayName: user.displayName,
+              avatarUrl: user.avatarUrl,
+            },
+            redirectUri: `${frontendBaseUrl}/oauth/authorize?token=${encodeURIComponent(hostedSession.bootstrapToken)}&consent_required=true`,
+          };
+        }
+
+        // Already consented: issue authorization code and redirect to application callback
+        const { rawCode } = await authorizationCodeService.generateCode({
+          clientId: app.clientId,
+          applicationId: app._id,
+          organizationId: app.organizationId,
+          userId: user._id,
+          sessionId: session.sessionId,
+          redirectUri: hostedSession.redirectUri,
+          scopes,
+          codeChallenge: hostedSession.codeChallenge,
+          codeChallengeMethod: hostedSession.codeChallengeMethod,
+          ctx: {
+            urc: params.urc,
+            ipAddress: params.ipAddress,
+            userAgent: params.userAgent,
+          },
+        });
+
+        hostedSession.status = 'COMPLETED';
+        hostedSession.completedAt = new Date();
+        hostedSession.authenticatedUserId = user._id;
+        await hostedSession.save();
+
+        const destUrl = new URL(hostedSession.redirectUri);
+        destUrl.searchParams.set('code', rawCode);
+        if (hostedSession.state) destUrl.searchParams.set('state', hostedSession.state);
+
+        return {
+          session: {
+            sessionId: session.sessionId,
+            expiresAt: session.expiresAt,
+          },
+          user: {
+            id: user._id.toString(),
+            email: user.email,
+            displayName: user.displayName,
+            avatarUrl: user.avatarUrl,
+          },
+          redirectUri: destUrl.toString(),
+        };
+      }
+    }
 
     return {
       session: {

@@ -2,8 +2,9 @@ import crypto from 'crypto';
 import { Types } from 'mongoose';
 import {
   HostedLoginSession,
-} from '../models/hosted-login-session.model';
-import { Application, ApplicationRedirectUri } from '../../applications/models';
+  OAuthConsent,
+} from '../models';
+import { Application, ApplicationRedirectUri, ApplicationUser } from '../../applications/models';
 import { Organization } from '../../organizations/models';
 import { User } from '../../identity/models';
 import { authorizationCodeService } from './authorization-code.service';
@@ -97,8 +98,8 @@ export class HostedLoginService {
     });
 
     const config = getConfig();
-    const frontendUrl = (config.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
-    const loginUrl = `${frontendUrl}/hosted-login?token=${bootstrapToken}`;
+    const frontendUrl = (config.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    const loginUrl = `${frontendUrl}/oauth/authorize?token=${bootstrapToken}`;
 
     return {
       session_id: session.sessionId,
@@ -146,6 +147,40 @@ export class HostedLoginService {
       throw new ForbiddenError('Application or organization is inactive');
     }
 
+    let authenticatedUser:
+      | {
+          id: string;
+          email: string;
+          displayName?: string;
+        }
+      | undefined;
+    let consentRequired = false;
+
+    if (session.authenticatedUserId) {
+      const appUser = await ApplicationUser.findById(session.authenticatedUserId);
+      const user = appUser || (await User.findById(session.authenticatedUserId));
+      if (user) {
+        authenticatedUser = {
+          id: user._id.toString(),
+          email: user.email,
+          displayName:
+            ('profile' in user && user.profile?.displayName) ||
+            (user as any).displayName ||
+            (user as any).username ||
+            user.email.split('@')[0],
+        };
+
+        const consent = await OAuthConsent.findOne({
+          userId: user._id,
+          applicationId: app._id,
+        });
+        const scopes = ['openid', 'profile', 'email'];
+        const hasConsentedAllScopes =
+          consent && scopes.every((s) => consent.scopes.includes(s));
+        consentRequired = !hasConsentedAllScopes;
+      }
+    }
+
     return {
       session: {
         id: session.sessionId,
@@ -158,6 +193,10 @@ export class HostedLoginService {
         slug: app.slug,
         description: app.description,
         clientId: app.clientId,
+        branding: app.branding || {
+          layout: 'CARD_CENTERED',
+          theme: 'DARK',
+        },
       },
       organization: {
         name: org.name,
@@ -169,6 +208,8 @@ export class HostedLoginService {
         github: app.authMethods.includes('GITHUB'),
       },
       accessPolicy: app.accessPolicy || { type: 'PUBLIC' },
+      authenticatedUser,
+      consentRequired,
     };
   }
 
@@ -195,11 +236,15 @@ export class HostedLoginService {
       throw new ForbiddenError('Hosted login session has expired or was already completed');
     }
 
-    const [app, org, user] = await Promise.all([
+    const appUser = await ApplicationUser.findById(userId);
+    const resolvedUser = appUser || (await User.findById(userId));
+
+    const [app, org] = await Promise.all([
       Application.findById(session.applicationId),
       Organization.findById(session.organizationId),
-      User.findById(userId),
     ]);
+
+    const user = resolvedUser;
 
     if (!app || app.status !== 'ACTIVE' || !org || org.status !== 'ACTIVE') {
       throw new ForbiddenError('Application or organization is inactive');
@@ -243,9 +288,12 @@ export class HostedLoginService {
       ctx: options.ctx,
     });
 
-    const redirectUrl = `${session.redirectUri}?code=${rawCode}&state=${encodeURIComponent(
-      session.state,
-    )}`;
+    const destUrl = new URL(session.redirectUri);
+    destUrl.searchParams.set('code', rawCode);
+    if (session.state) {
+      destUrl.searchParams.set('state', session.state);
+    }
+    const redirectUrl = destUrl.toString();
 
     return {
       code: rawCode,

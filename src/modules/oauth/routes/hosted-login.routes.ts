@@ -20,3 +20,4 @@ router.post('/authorize', (req, res, next) =>
 );
 
 export { router as hostedLoginRoutes };
+

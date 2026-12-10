@@ -75,7 +75,17 @@ export class HostedLoginController {
    */
   async authorize(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { token, email, password, invitationToken } = req.body || {};
+      const {
+        token,
+        email,
+        password,
+        invitationToken,
+        isSignUp,
+        mode,
+        name,
+        firstName,
+        lastName,
+      } = req.body || {};
 
       if (!token) {
         throw new BadRequestError('Hosted login token is required');
@@ -88,55 +98,45 @@ export class HostedLoginController {
       };
 
       let authenticatedUserId: string | null = null;
-      let isSSO = false;
+      const isRegistration = Boolean(isSignUp || mode === 'signup');
 
-      // 1. Check for active Alethia session (SSO)
-      const sessionId = extractSessionId(req);
-      if (sessionId) {
-        const validated = await sessionService.validateSession(sessionId);
-        if (validated && validated.user && validated.user.status === 'ACTIVE') {
-          authenticatedUserId = validated.user._id.toString();
-          isSSO = true;
-        }
+      // SSO is removed - explicit credentials are required for application authentication
+      if (!email || !password) {
+        throw new AuthenticationError(
+          isRegistration
+            ? 'Email and password are required to create an account.'
+            : 'Authentication required. Please provide email and password.',
+        );
       }
 
-      // 2. If not authenticated via SSO, authenticate with supplied credentials
-      if (!authenticatedUserId) {
-        if (!email || !password) {
-          throw new AuthenticationError(
-            'Authentication required. Please provide email and password, or an active session.',
-          );
+      // Register new user if requested
+      if (isRegistration) {
+        let fName = firstName;
+        let lName = lastName;
+        if (!fName && name) {
+          const parts = name.trim().split(/\s+/);
+          fName = parts[0];
+          lName = parts.slice(1).join(' ') || undefined;
         }
 
-        const loginResult = await authService.login(
-          { email: email.trim(), password },
+        await authService.register(
+          {
+            email: email.trim(),
+            password,
+            firstName: fName || 'User',
+            lastName: lName,
+            displayName: name?.trim() || fName || undefined,
+          },
           ctx,
         );
-
-        authenticatedUserId = loginResult.user.id;
-
-        // Set Alethia session cookie for future SSO
-        res.cookie('alethia_session', loginResult.session.sessionId, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 7 * 24 * 60 * 60 * 1000,
-        });
       }
 
-      // If SSO was used, record audit event
-      if (isSSO) {
-        await auditService.record({
-          eventType: 'SSO_SESSION_REUSED',
-          category: 'AUTHENTICATION',
-          severity: 'LOW',
-          status: 'SUCCESS',
-          userId: authenticatedUserId,
-          urc: ctx.urc,
-          ipAddress: ctx.ipAddress,
-          userAgent: ctx.userAgent,
-        });
-      }
+      const loginResult = await authService.login(
+        { email: email.trim(), password },
+        ctx,
+      );
+
+      authenticatedUserId = loginResult.user.id;
 
       // 3. Complete hosted login through HostedLoginService
       const result = await hostedLoginService.completeHostedLogin(

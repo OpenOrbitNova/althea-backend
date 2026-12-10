@@ -77,3 +77,4 @@ export const ApplicationInvitation = model<ApplicationInvitationDocument>(
   'ApplicationInvitation',
   applicationInvitationSchema,
 );
+

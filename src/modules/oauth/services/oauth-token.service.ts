@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { Application } from '../../applications/models';
+import { Application, ApplicationUser } from '../../applications/models';
 import { Organization } from '../../organizations/models';
 import { User } from '../../identity/models';
 import { Session, ApplicationSession } from '../../sessions/models';
@@ -17,6 +17,7 @@ import { auditService } from '../../audit/services/audit.service';
 import { getLogger } from '../../../config';
 import { RequestContext } from '../../providers/types';
 import { verifyPassword } from '../../../infrastructure/crypto';
+import { decrypt } from '../../../infrastructure/crypto/encryption';
 
 export class OAuthTokenService {
   /**
@@ -37,6 +38,53 @@ export class OAuthTokenService {
     }
 
     return this.handleAuthorizationCodeGrant(validated, ctx);
+  }
+
+  private async resolveUser(userId: any) {
+    try {
+      const portalUser = await User.findById(userId);
+      if (portalUser) {
+        return {
+          _id: portalUser._id,
+          id: portalUser._id.toString(),
+          email: portalUser.email,
+          displayName:
+            portalUser.displayName ||
+            portalUser.username ||
+            (portalUser.email ? portalUser.email.split('@')[0] : 'User'),
+          firstName: portalUser.firstName,
+          lastName: portalUser.lastName,
+          username: portalUser.username,
+          emailVerified: portalUser.emailVerified,
+          status: portalUser.status,
+        };
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      const appUser = await ApplicationUser.findById(userId);
+      if (appUser) {
+        return {
+          _id: appUser._id,
+          id: appUser._id.toString(),
+          email: appUser.email,
+          displayName:
+            appUser.profile?.displayName ||
+            [appUser.profile?.firstName, appUser.profile?.lastName].filter(Boolean).join(' ') ||
+            (appUser.email ? appUser.email.split('@')[0] : 'User'),
+          firstName: appUser.profile?.firstName,
+          lastName: appUser.profile?.lastName,
+          emailVerified: appUser.emailVerified,
+          status: appUser.status,
+        };
+      }
+    } catch {
+      // ignore
+    }
+
+    return null;
   }
 
   private async handleAuthorizationCodeGrant(
@@ -85,7 +133,7 @@ export class OAuthTokenService {
     }
 
     // 4. Validate associated user status
-    const user = await User.findById(codeDoc.userId);
+    const user = await this.resolveUser(codeDoc.userId);
     if (!user || user.status !== 'ACTIVE') {
       logger.warn({ userId: codeDoc.userId, status: user?.status }, '[OAuthTokenService] User inactive or disabled');
       throw new OAuthProtocolError('invalid_grant', 'Associated user account is disabled or suspended');
@@ -100,6 +148,16 @@ export class OAuthTokenService {
       }
     }
 
+    // Resolve decrypted client secret for symmetric token signing
+    let clientSecret: string | undefined;
+    if (app.encryptedClientSecret) {
+      try {
+        clientSecret = decrypt(app.encryptedClientSecret);
+      } catch {
+        // fallback to RS256 if decryption fails
+      }
+    }
+
     // 6. Generate Access Token (ALE-BE-040)
     const { accessToken, expiresIn } = await accessTokenService.generateAccessToken({
       userId: user._id,
@@ -107,6 +165,8 @@ export class OAuthTokenService {
       applicationId: app._id,
       organizationId: app.organizationId,
       scopes: codeDoc.scopes,
+      clientSecret,
+      user,
     });
 
     // 7. Generate ID Token if scopes include 'openid' (ALE-BE-041)
@@ -115,6 +175,7 @@ export class OAuthTokenService {
       idToken = await idTokenService.generateIdToken({
         user,
         clientId: app.clientId,
+        clientSecret,
         scopes: codeDoc.scopes,
         nonce,
         authTime: codeDoc.createdAt,
@@ -247,7 +308,7 @@ export class OAuthTokenService {
     }
 
     // 3. Verify client_secret against Argon2id hash
-    const isValidSecret = await verifyPassword(validated.clientSecret, app.clientSecretHash);
+    const isValidSecret = await verifyPassword(app.clientSecretHash, validated.clientSecret);
     if (!isValidSecret) {
       logger.warn({ clientId: validated.clientId }, '[OAuthTokenService] Invalid client credentials');
       await auditService.record({
@@ -324,7 +385,7 @@ export class OAuthTokenService {
 
     // Validate client secret if provided
     if (validated.clientSecret) {
-      const isMatch = await verifyPassword(validated.clientSecret, app.clientSecretHash);
+      const isMatch = await verifyPassword(app.clientSecretHash, validated.clientSecret);
       if (!isMatch) {
         logger.warn({ clientId: validated.clientId }, '[OAuthTokenService] Client secret verification failed');
         throw new OAuthProtocolError('invalid_client', 'Invalid client credentials');
@@ -427,7 +488,7 @@ export class OAuthTokenService {
     }
 
     // 7. Validate associated user
-    const user = await User.findById(tokenDoc.userId);
+    const user = await this.resolveUser(tokenDoc.userId);
     if (!user || user.status !== 'ACTIVE') {
       logger.warn({ userId: tokenDoc.userId, status: user?.status }, '[OAuthTokenService] User inactive or disabled');
       throw new OAuthProtocolError('invalid_grant', 'Associated user account is disabled or suspended');
@@ -518,6 +579,16 @@ export class OAuthTokenService {
     consumedToken.replacedByTokenId = refreshResult.tokenDoc.tokenId;
     await consumedToken.save();
 
+    // Resolve decrypted client secret for symmetric token signing
+    let clientSecret: string | undefined;
+    if (app.encryptedClientSecret) {
+      try {
+        clientSecret = decrypt(app.encryptedClientSecret);
+      } catch {
+        // fallback
+      }
+    }
+
     // 12. Issue new Access Token
     const { accessToken, expiresIn } = await accessTokenService.generateAccessToken({
       userId: user._id,
@@ -525,6 +596,8 @@ export class OAuthTokenService {
       applicationId: app._id,
       organizationId: app.organizationId,
       scopes: effectiveScopes,
+      clientSecret,
+      user,
     });
 
     // 13. Issue new ID Token if openid is in effectiveScopes
@@ -533,6 +606,7 @@ export class OAuthTokenService {
       idToken = await idTokenService.generateIdToken({
         user,
         clientId: app.clientId,
+        clientSecret,
         scopes: effectiveScopes,
         authTime: tokenDoc.createdAt || tokenDoc.issuedAt,
       });

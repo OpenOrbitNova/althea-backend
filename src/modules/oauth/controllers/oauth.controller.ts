@@ -3,7 +3,7 @@ import { Types } from 'mongoose';
 import { oauthService } from '../services/oauth.service';
 import { sessionService } from '../../sessions/services';
 import { extractSessionId } from '../../../middleware/auth.middleware';
-import { AuthenticationError } from '../../../shared/errors';
+import { AuthenticationError, ValidationError } from '../../../shared/errors';
 
 export class OAuthController {
   /**
@@ -22,34 +22,18 @@ export class OAuthController {
       const nonce = (req.query.nonce || req.body?.nonce) as string | undefined;
       const prompt = (req.query.prompt || req.body?.prompt) as string | undefined;
 
-      // Check existing session from cookie or header (ALE-BE-055 & ALE-BE-056)
-      let userSession: { userId: Types.ObjectId; sessionId: string } | undefined;
-      const sessionId = extractSessionId(req);
-
-      if (sessionId) {
-        const validated = await sessionService.validateSession(sessionId);
-        if (validated) {
-          userSession = {
-            userId: validated.user._id,
-            sessionId: validated.session.sessionId,
-          };
-        }
-      }
-
-      const result = await oauthService.authorize(
-        {
-          client_id,
-          redirect_uri,
-          response_type,
-          scope,
-          state,
-          code_challenge,
-          code_challenge_method,
-          nonce,
-          prompt,
-        },
-        userSession,
-      );
+      // SSO is removed - OAuth authorization always requires explicit authentication on hosted UI
+      const result = await oauthService.authorize({
+        client_id,
+        redirect_uri,
+        response_type,
+        scope,
+        state,
+        code_challenge,
+        code_challenge_method,
+        nonce,
+        prompt,
+      });
 
       const frontendBaseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
       const hostedAuthUrl = `${frontendBaseUrl}/oauth/authorize?transaction_id=${result.transaction.transactionId}`;
@@ -58,7 +42,8 @@ export class OAuthController {
       if (result.authenticated && result.user) {
         const finalRedirectUri = result.redirectUri || result.transaction.redirectUri;
 
-        if (req.method === 'GET' && req.accepts('html') && !req.accepts('json')) {
+        const prefersHtml = req.headers.accept?.includes('text/html') || req.accepts(['json', 'html']) === 'html';
+        if (req.method === 'GET' && prefersHtml) {
           return res.redirect(finalRedirectUri);
         }
 
@@ -81,7 +66,8 @@ export class OAuthController {
       }
 
       // Case B: User must authenticate via hosted authentication interface
-      if (req.method === 'GET' && req.accepts('html') && !req.accepts('json')) {
+      const prefersHtml = req.headers.accept?.includes('text/html') || req.accepts(['json', 'html']) === 'html';
+      if (req.method === 'GET' && prefersHtml) {
         return res.redirect(hostedAuthUrl);
       }
 
@@ -153,11 +139,11 @@ export class OAuthController {
   async authenticateHostedTransaction(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { transactionId } = req.params;
-      const { email, password } = req.body;
+      const { email, password, isSignUp, mode, name, firstName, lastName, invitationToken } = req.body;
 
       const result = await oauthService.authenticateHostedTransaction(
         transactionId,
-        { email, password },
+        { email, password, isSignUp, mode, name, firstName, lastName, invitationToken },
         {
           urc: req.urc,
           ipAddress: req.ip,
@@ -165,24 +151,33 @@ export class OAuthController {
         },
       );
 
-      // Set session cookie
-      res.cookie('alethia_session', result.session.sessionId, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        expires: result.session.expiresAt,
+      res.status(200).json({
+        status: 'success',
+        message: result.consentRequired ? 'Authentication successful, consent required' : 'Authentication successful',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/v1/oauth/transactions/:transactionId/consent
+   * User grants consent for requested scopes.
+   */
+  async grantConsent(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { transactionId } = req.params;
+      const result = await oauthService.grantConsent(transactionId, {
+        urc: req.urc,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
       });
 
       res.status(200).json({
         status: 'success',
-        message: 'Authentication successful',
-        data: {
-          session: result.session,
-          user: result.user,
-          code: result.code,
-          state: result.state,
-          redirectUri: result.redirectUri,
-        },
+        message: 'Consent granted and authorization completed successfully',
+        data: result,
       });
     } catch (error) {
       next(error);
@@ -225,6 +220,27 @@ export class OAuthController {
         status: 'success',
         message: 'Authorization transaction cancelled',
         data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /api/v1/oauth/client-info
+   * Retrieves safe public application info and branding by client_id.
+   */
+  async getClientInfo(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const clientId = (req.query.client_id || req.query.clientId) as string | undefined;
+      if (!clientId || typeof clientId !== 'string') {
+        throw new ValidationError('client_id query parameter is required', 'invalid_request');
+      }
+
+      const clientInfo = await oauthService.getPublicClientInfo(clientId.trim());
+      res.status(200).json({
+        status: 'success',
+        data: clientInfo,
       });
     } catch (error) {
       next(error);

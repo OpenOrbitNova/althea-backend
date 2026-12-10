@@ -34,20 +34,20 @@ export function validateCorrelationHeaders(req: Request, res: Response, next: Ne
   const clientTimestampHeader =
     req.headers['clienttimestamp'] ?? req.headers['clienttimestamp'.toLowerCase()];
 
-  // External OAuth endpoints (e.g., callbacks, token endpoint) are accessed by standard OAuth clients
-  // and cannot contain internal correlation headers. Auto-generate or populate correlation metadata.
+  // External OAuth endpoints (e.g., callbacks, token endpoint, provider authorize) are accessed by standard OAuth clients
+  // and browsers directly, and cannot contain internal correlation headers. Auto-generate or populate correlation metadata.
   const normalizedPath = (req.originalUrl || req.path || '').split('?')[0];
   const isExternalOAuthEndpoint =
+    normalizedPath.startsWith('/oauth') ||
+    normalizedPath.startsWith('/api/v1/oauth') ||
+    normalizedPath.startsWith('/oidc') ||
+    normalizedPath.startsWith('/api/v1/oidc') ||
+    normalizedPath.startsWith('/api/v1/auth/github') ||
+    normalizedPath.startsWith('/api/v1/auth/google') ||
     (normalizedPath.includes('/auth/') && normalizedPath.endsWith('/callback')) ||
-    normalizedPath === '/oauth/token' ||
-    normalizedPath === '/api/v1/oauth/token' ||
-    normalizedPath === '/oauth/revoke' ||
-    normalizedPath === '/api/v1/oauth/revoke' ||
-    normalizedPath.endsWith('/revoke') ||
-    normalizedPath === '/oidc/logout' ||
-    normalizedPath === '/oauth/logout' ||
-    normalizedPath === '/api/v1/oidc/logout' ||
-    normalizedPath === '/api/v1/oauth/logout' ||
+    (normalizedPath.includes('/auth/') && normalizedPath.includes('/authorize')) ||
+    normalizedPath === '/api/v1/auth/github' ||
+    normalizedPath === '/api/v1/auth/google' ||
     normalizedPath.endsWith('/userinfo') ||
     normalizedPath.includes('/.well-known/') ||
     normalizedPath.endsWith('/jwks.json') ||

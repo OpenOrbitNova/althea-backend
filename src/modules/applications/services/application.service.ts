@@ -22,6 +22,7 @@ import {
 import { Organization, OrganizationMember } from '../../organizations/models';
 import { hasPermission } from '../../authorization/permissions';
 import { hashPassword } from '../../../infrastructure/crypto/password';
+import { encrypt } from '../../../infrastructure/crypto/encryption';
 import { recordAuditEvent } from '../../audit/services/audit.service';
 import { getLogger, getConfig } from '../../../config';
 import {
@@ -51,6 +52,10 @@ export function formatApplication(app: ApplicationDocument) {
     clientId: app.clientId,
     status: app.status,
     authMethods: app.authMethods,
+    branding: app.branding || {
+      layout: 'CARD_CENTERED',
+      theme: 'DARK',
+    },
     clientSecretRotatedAt: app.clientSecretRotatedAt || null,
     createdAt: app.createdAt,
     updatedAt: app.updatedAt,
@@ -112,6 +117,7 @@ export class ApplicationService {
     const clientId = `alethia_app_${crypto.randomBytes(12).toString('hex')}`;
     const clientSecret = `alethia_sec_${crypto.randomBytes(32).toString('hex')}`;
     const clientSecretHash = await hashPassword(clientSecret);
+    const encryptedClientSecret = encrypt(clientSecret);
 
     const app = await Application.create({
       organizationId: resolvedOrgId,
@@ -120,8 +126,21 @@ export class ApplicationService {
       description: input.description,
       clientId,
       clientSecretHash,
+      encryptedClientSecret,
       status: 'ACTIVE',
       authMethods: input.authMethods,
+      branding: {
+        layout: input.branding?.layout || 'CARD_CENTERED',
+        theme: input.branding?.theme || 'DARK',
+        logoUrl: input.branding?.logoUrl || undefined,
+        tagline: input.branding?.tagline || undefined,
+        subtext: input.branding?.subtext || undefined,
+        bulletPoints: input.branding?.bulletPoints || undefined,
+        showcaseMarkdown: input.branding?.showcaseMarkdown || undefined,
+        customColors: input.branding?.customColors || undefined,
+        defaultThemeId: input.branding?.defaultThemeId || undefined,
+        themes: input.branding?.themes || undefined,
+      },
     });
 
     logger.info(
@@ -286,6 +305,26 @@ export class ApplicationService {
     if (input.authMethods !== undefined) {
       changedFields.authMethods = input.authMethods;
       app.authMethods = input.authMethods;
+    }
+    if (input.branding !== undefined) {
+      changedFields.brandingUpdated = true;
+      app.branding = {
+        layout: input.branding.layout || app.branding?.layout || 'CARD_CENTERED',
+        theme: input.branding.theme || app.branding?.theme || 'DARK',
+        logoUrl: input.branding.logoUrl !== undefined ? input.branding.logoUrl : app.branding?.logoUrl,
+        tagline: input.branding.tagline !== undefined ? input.branding.tagline : app.branding?.tagline,
+        subtext: input.branding.subtext !== undefined ? input.branding.subtext : app.branding?.subtext,
+        bulletPoints: input.branding.bulletPoints !== undefined ? input.branding.bulletPoints : app.branding?.bulletPoints,
+        showcaseMarkdown: input.branding.showcaseMarkdown !== undefined ? input.branding.showcaseMarkdown : app.branding?.showcaseMarkdown,
+        defaultThemeId: input.branding.defaultThemeId !== undefined ? input.branding.defaultThemeId : app.branding?.defaultThemeId,
+        themes: input.branding.themes !== undefined ? input.branding.themes : app.branding?.themes,
+        customColors: input.branding.customColors
+          ? {
+              ...(app.branding?.customColors || {}),
+              ...input.branding.customColors,
+            }
+          : app.branding?.customColors,
+      };
     }
 
     await app.save();
@@ -902,9 +941,11 @@ export class ApplicationService {
     // Generate cryptographically secure random client secret
     const newClientSecret = `alethia_sec_${crypto.randomBytes(24).toString('hex')}`;
     const newHash = await hashPassword(newClientSecret);
+    const encryptedClientSecret = encrypt(newClientSecret);
 
     const rotatedAt = new Date();
     app.clientSecretHash = newHash;
+    app.encryptedClientSecret = encryptedClientSecret;
     app.clientSecretRotatedAt = rotatedAt;
     await app.save();
 

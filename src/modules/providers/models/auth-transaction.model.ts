@@ -6,6 +6,7 @@ export interface IAuthTransaction {
   nonce: string;
   provider: string;
   applicationId: Types.ObjectId;
+  oauthTransactionId?: string;
   redirectUri?: string;
   consumed: boolean;
   expiresAt: Date;
@@ -37,6 +38,11 @@ const authTransactionSchema = new Schema<AuthTransactionDocument>(
       type: Schema.Types.ObjectId,
       ref: 'Application',
       required: true,
+      index: true,
+    },
+    oauthTransactionId: {
+      type: String,
+      trim: true,
       index: true,
     },
     redirectUri: {

@@ -21,6 +21,7 @@ router.post('/revoke', oauthRateLimiter, (req, res, next) => revocationControlle
 router.use('/', oidcRoutes);
 
 // Hosted Authorization Transaction Endpoints (ALE-FE-015, ALE-FE-016, ALE-FE-017, ALE-BE-056, ALE-FE-021)
+router.get('/client-info', (req, res, next) => oauthController.getClientInfo(req, res, next));
 router.get('/transactions/:transactionId', (req, res, next) =>
   oauthController.getTransactionDetails(req, res, next),
 );
@@ -29,6 +30,9 @@ router.post('/transactions/:transactionId/authenticate', (req, res, next) =>
 );
 router.post('/transactions/:transactionId/continue', (req, res, next) =>
   oauthController.continueHostedTransaction(req, res, next),
+);
+router.post('/transactions/:transactionId/consent', (req, res, next) =>
+  oauthController.grantConsent(req, res, next),
 );
 router.post('/transactions/:transactionId/complete', (req, res, next) =>
   oauthController.completeAuthorization(req, res, next),

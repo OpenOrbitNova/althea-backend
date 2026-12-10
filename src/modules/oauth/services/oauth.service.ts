@@ -1,8 +1,17 @@
 import crypto from 'crypto';
 import { Types } from 'mongoose';
-import { Application, ApplicationRedirectUri, ApplicationAccess } from '../../applications/models';
+import {
+  Application,
+  ApplicationRedirectUri,
+  ApplicationAccess,
+  ApplicationUser,
+  ApplicationInvitation,
+} from '../../applications/models';
+import { domainPolicyService } from '../../applications/services/domain-policy.service';
+import { hashPassword, verifyPassword } from '../../../infrastructure/crypto';
 import { Organization, OrganizationMember } from '../../organizations/models';
 import { providerAvailabilityService } from '../../applications/services/provider-availability.service';
+import { applicationAuthorizationService } from '../../applications/services/application-authorization.service';
 import { authService } from '../../identity/services/auth.service';
 import { User, UserDocument } from '../../identity/models/user.model';
 import { sessionService } from '../../sessions/services';
@@ -12,6 +21,8 @@ import { authorizationCodeService } from './authorization-code.service';
 import {
   OAuthTransactionDocument,
   CodeChallengeMethod,
+  OAuthConsent,
+  HostedLoginSession,
 } from '../models';
 import {
   BadRequestError,
@@ -53,6 +64,7 @@ export interface HostedTransactionDetailsDto {
     name: string;
     slug: string;
     clientId: string;
+    branding?: import('../../applications/models/application.model').IApplicationBranding;
   };
   organization?: {
     id: string;
@@ -63,6 +75,12 @@ export interface HostedTransactionDetailsDto {
   redirectUri: string;
   status: string;
   expiresAt: Date;
+  authenticatedUser?: {
+    id: string;
+    email?: string;
+    displayName?: string;
+  };
+  consentRequired?: boolean;
   sso?: {
     available: boolean;
     user?: {
@@ -206,99 +224,8 @@ export class OAuthService {
       nonce: params.nonce ? params.nonce.trim() : undefined,
     });
 
-    // 7. Check if user already possesses a valid, active Alethia session (ALE-BE-056 SSO Detection)
-    const isPromptLogin = params.prompt === 'login';
-    const isPromptNone = params.prompt === 'none';
-
-    if (!isPromptLogin && userSession && userSession.userId) {
-      const existingUser = await User.findById(userSession.userId);
-      if (existingUser && existingUser.status === 'ACTIVE') {
-        // Tenant boundary & Application Access Check (WILD-003, WILD-005, WILD-008)
-        let isAuthorized = true;
-        if (org) {
-          const isOwner = org.ownerId && org.ownerId.equals(existingUser._id);
-          const member = await OrganizationMember.findOne({
-            organizationId: org._id,
-            userId: existingUser._id,
-            status: 'ACTIVE',
-          });
-
-          if (!isOwner && !member) {
-            throw new ForbiddenError(
-              'User is not an active member of the organization that owns this application',
-              'access_denied',
-            );
-          }
-
-          // Check application access
-          const access = await ApplicationAccess.findOne({
-            applicationId: app._id,
-            userId: existingUser._id,
-          });
-
-          if (access && access.status !== 'ACTIVE') {
-            throw new ForbiddenError(
-              'User application access has been revoked or suspended',
-              'access_denied',
-            );
-          }
-
-          isAuthorized = isOwner || Boolean(member);
-        }
-
-        if (isAuthorized) {
-          await oauthTransactionService.markAuthenticated(
-            transaction.transactionId,
-            existingUser._id,
-          );
-
-          // Emit SSO session detection audit event
-          await AuditLog.create({
-            eventId: crypto.randomUUID(),
-            eventType: 'SSO_SESSION_DETECTED',
-            userId: existingUser._id,
-            applicationId: app._id,
-            organizationId: app.organizationId,
-            status: 'SUCCESS',
-            metadata: {
-              transactionId: transaction.transactionId,
-              sessionId: userSession.sessionId,
-            },
-          });
-
-          // Generate authorization code for this SSO session
-          const { rawCode } = await authorizationCodeService.generateCode({
-            clientId: transaction.clientId,
-            applicationId: transaction.applicationId,
-            organizationId: app.organizationId,
-            userId: existingUser._id,
-            sessionId: userSession.sessionId,
-            redirectUri: transaction.redirectUri,
-            scopes: transaction.scopes,
-            transactionId: transaction.transactionId,
-            codeChallenge: transaction.codeChallenge,
-            codeChallengeMethod: transaction.codeChallengeMethod,
-          });
-
-          const callbackUrl = this.buildCallbackUrl(transaction.redirectUri, {
-            code: rawCode,
-            state: transaction.state,
-          });
-
-          await oauthTransactionService.markCompleted(transaction.transactionId);
-
-          return {
-            transaction,
-            authenticated: true,
-            user: existingUser,
-            code: rawCode,
-            redirectUri: callbackUrl,
-          };
-        }
-      }
-    }
-
-    if (isPromptNone) {
+    // prompt=none requires an established application authentication session (SSO is removed)
+    if (params.prompt === 'none') {
       throw new ForbiddenError('Login required', 'login_required');
     }
 
@@ -356,7 +283,7 @@ export class OAuthService {
    */
   async getHostedTransactionDetails(
     transactionId: string,
-    sessionId?: string,
+    _sessionId?: string,
   ): Promise<HostedTransactionDetailsDto> {
     const transaction = await oauthTransactionService.getTransaction(transactionId);
     const app = await Application.findById(transaction.applicationId);
@@ -372,50 +299,29 @@ export class OAuthService {
       app._id,
     );
 
-    let sso: HostedTransactionDetailsDto['sso'];
+    let authenticatedUser: HostedTransactionDetailsDto['authenticatedUser'];
+    let consentRequired = false;
 
-    if (sessionId) {
-      const validated = await sessionService.validateSession(sessionId);
-      if (validated) {
-        const { user } = validated;
-
-        // Tenant boundary & Application Access Check (WILD-003, WILD-005, WILD-008)
-        let isAuthorized = true;
-        if (org) {
-          const isOwner = org.ownerId && org.ownerId.equals(user._id);
-          const member = await OrganizationMember.findOne({
-            organizationId: org._id,
-            userId: user._id,
-            status: 'ACTIVE',
-          });
-
-          const access = await ApplicationAccess.findOne({
-            applicationId: app._id,
-            userId: user._id,
-          });
-
-          if (!isOwner && !member) {
-            isAuthorized = false;
-          } else if (access && access.status !== 'ACTIVE') {
-            isAuthorized = false;
-          }
-        }
-
-        if (isAuthorized) {
-          sso = {
-            available: true,
-            user: {
-              id: user._id.toString(),
-              email: user.email,
-              displayName: user.displayName || user.username || user.email.split('@')[0],
-            },
-          };
-        } else {
-          sso = {
-            available: false,
-            error: 'Your signed-in account is not authorized for this organization.',
-          };
-        }
+    if (transaction.userId) {
+      const appUser = await ApplicationUser.findById(transaction.userId);
+      const user = appUser || (await User.findById(transaction.userId));
+      if (user) {
+        authenticatedUser = {
+          id: user._id.toString(),
+          email: user.email,
+          displayName:
+            ('profile' in user && user.profile?.displayName) ||
+            (user as any).displayName ||
+            (user as any).username ||
+            user.email.split('@')[0],
+        };
+        const consent = await OAuthConsent.findOne({
+          userId: user._id,
+          applicationId: app._id,
+        });
+        const hasConsentedAllScopes =
+          consent && transaction.scopes.every((s) => consent.scopes.includes(s));
+        consentRequired = !hasConsentedAllScopes;
       }
     }
 
@@ -426,6 +332,10 @@ export class OAuthService {
         name: app.name,
         slug: app.slug,
         clientId: app.clientId,
+        branding: app.branding || {
+          layout: 'CARD_CENTERED',
+          theme: 'DARK',
+        },
       },
       organization: org
         ? {
@@ -438,7 +348,8 @@ export class OAuthService {
       redirectUri: transaction.redirectUri,
       status: transaction.authorizationStatus,
       expiresAt: transaction.expiresAt,
-      sso,
+      authenticatedUser,
+      consentRequired,
     };
   }
 
@@ -497,17 +408,18 @@ export class OAuthService {
         status: 'ACTIVE',
       });
 
+      // Check application-level access (provisioned via hosted login / JIT onboarding)
+      const access = await ApplicationAccess.findOne({
+        applicationId: app._id,
+        userId: user._id,
+      });
+
       if (!isOwner && !member) {
         throw new ForbiddenError(
           'User is not an active member of the organization that owns this application',
           'access_denied',
         );
       }
-
-      const access = await ApplicationAccess.findOne({
-        applicationId: app._id,
-        userId: user._id,
-      });
 
       if (access && access.status !== 'ACTIVE') {
         throw new ForbiddenError(
@@ -546,6 +458,9 @@ export class OAuthService {
     });
 
     // Mark transaction COMPLETED
+    transaction.authorizationStatus = 'AUTHORIZED';
+    await transaction.save();
+
     await oauthTransactionService.markCompleted(transaction.transactionId);
 
     // Audit log
@@ -588,7 +503,16 @@ export class OAuthService {
    */
   async authenticateHostedTransaction(
     transactionId: string,
-    credentials: { email: string; password: string },
+    credentials: {
+      email: string;
+      password: string;
+      isSignUp?: boolean;
+      mode?: 'login' | 'signup';
+      name?: string;
+      firstName?: string;
+      lastName?: string;
+      invitationToken?: string;
+    },
     ctx: RequestContext = {},
   ) {
     const transaction = await oauthTransactionService.getTransaction(transactionId);
@@ -599,22 +523,171 @@ export class OAuthService {
       throw new ForbiddenError('Password authentication is disabled for this application');
     }
 
-    // Authenticate user through standard identity service
-    const loginResult = await authService.login(credentials, ctx);
+    const isRegistration = Boolean(credentials.isSignUp || credentials.mode === 'signup');
+    const normalizedEmail = credentials.email.trim().toLowerCase();
 
-    // Transition transaction state to AUTHENTICATED & AUTHORIZED
+    let appUser = await ApplicationUser.findOne({
+      applicationId: app._id,
+      email: normalizedEmail,
+    });
+
+    if (!isRegistration) {
+      // Sign-In Flow:
+      if (!appUser) {
+        throw new AuthenticationError('No account found for this application. Please create an account first.');
+      }
+
+      if (appUser.status !== 'ACTIVE') {
+        throw new ForbiddenError('Your account for this application has been suspended or revoked', 'access_denied');
+      }
+
+      if (!appUser.passwordHash || !appUser.authMethods.includes('PASSWORD')) {
+        throw new AuthenticationError('This account was created using a social provider. Please sign in with your social provider.');
+      }
+
+      const isValidPassword = await verifyPassword(appUser.passwordHash, credentials.password);
+      if (!isValidPassword) {
+        throw new AuthenticationError('Invalid email or password');
+      }
+
+      appUser.lastLoginAt = new Date();
+      await appUser.save();
+    } else {
+      // Sign-Up Flow:
+      if (appUser) {
+        if (appUser.passwordHash) {
+          throw new ConflictError('An account is already registered for this application with this email address. Please sign in.');
+        }
+        // User exists via social provider but now wants to set/add a password
+        appUser.passwordHash = await hashPassword(credentials.password);
+        if (!appUser.authMethods.includes('PASSWORD')) {
+          appUser.authMethods.push('PASSWORD');
+        }
+        appUser.lastLoginAt = new Date();
+        await appUser.save();
+      } else {
+        // Enforce application access policy for new registration
+        if (app.accessPolicy) {
+          if (app.accessPolicy.type === 'INVITE_ONLY') {
+            if (!credentials.invitationToken) {
+              throw new ForbiddenError('This application is invite-only. A valid invitation token is required.', 'access_denied');
+            }
+            const invite = await ApplicationInvitation.findOne({
+              applicationId: app._id,
+              token: credentials.invitationToken,
+              status: 'PENDING',
+            });
+            if (!invite || invite.expiresAt.getTime() <= Date.now()) {
+              throw new ForbiddenError('Invitation token is invalid or expired', 'access_denied');
+            }
+            invite.status = 'ACCEPTED';
+            invite.acceptedAt = new Date();
+            await invite.save();
+          } else if (app.accessPolicy.type === 'DOMAIN_RESTRICTED') {
+            const isAllowed = domainPolicyService.isEmailAllowed(
+              normalizedEmail,
+              app.accessPolicy.allowedDomains || [],
+            );
+            if (!isAllowed) {
+              throw new ForbiddenError(
+                'Registration restricted to permitted email domains for this application',
+                'access_denied',
+              );
+            }
+          }
+        }
+
+        let fName = credentials.firstName?.trim();
+        let lName = credentials.lastName?.trim();
+        if (!fName && credentials.name) {
+          const parts = credentials.name.trim().split(/\s+/);
+          fName = parts[0];
+          lName = parts.slice(1).join(' ') || undefined;
+        }
+
+        const hashedPassword = await hashPassword(credentials.password);
+        appUser = await ApplicationUser.create({
+          applicationId: app._id,
+          organizationId: app.organizationId,
+          email: normalizedEmail,
+          passwordHash: hashedPassword,
+          authMethods: ['PASSWORD'],
+          identities: [],
+          profile: {
+            firstName: fName || 'User',
+            lastName: lName,
+            displayName: credentials.name?.trim() || fName || normalizedEmail.split('@')[0],
+          },
+          status: 'ACTIVE',
+          roles: ['user'],
+          emailVerified: false,
+          lastLoginAt: new Date(),
+        });
+
+        await AuditLog.create({
+          eventId: crypto.randomUUID(),
+          eventType: 'USER_REGISTERED',
+          userId: appUser._id,
+          organizationId: app.organizationId,
+          applicationId: app._id,
+          urc: ctx.urc,
+          ipAddress: ctx.ipAddress,
+          userAgent: ctx.userAgent,
+          status: 'SUCCESS',
+          metadata: {
+            email: normalizedEmail,
+            mode: 'HOSTED_SIGNUP',
+          },
+        });
+      }
+    }
+
+    const userObjectId = appUser._id;
+
+    // Transition transaction state to AUTHENTICATED
     await oauthTransactionService.markAuthenticated(
       transaction.transactionId,
-      new Types.ObjectId(loginResult.user.id),
+      userObjectId,
     );
+
+    // Check if consent has already been granted for this application and all requested scopes
+    const existingConsent = await OAuthConsent.findOne({
+      userId: userObjectId,
+      applicationId: app._id,
+    });
+
+    const hasConsentedAllScopes =
+      existingConsent && transaction.scopes.every((s) => existingConsent.scopes.includes(s));
+
+    const userPayload = {
+      id: appUser._id.toString(),
+      email: appUser.email,
+      displayName: appUser.profile?.displayName || appUser.email.split('@')[0],
+    };
+
+    const sessionPayload = {
+      sessionId: `ses_app_${appUser._id.toString()}`,
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    };
+
+    if (!hasConsentedAllScopes) {
+      // First-time login / registration -> requires explicit user consent
+      return {
+        consentRequired: true,
+        session: sessionPayload,
+        user: userPayload,
+        transaction,
+        scopes: transaction.scopes,
+      };
+    }
 
     // Generate cryptographically secure authorization code (ALE-BE-037)
     const { rawCode } = await authorizationCodeService.generateCode({
       clientId: transaction.clientId,
       applicationId: transaction.applicationId,
       organizationId: app.organizationId,
-      userId: new Types.ObjectId(loginResult.user.id),
-      sessionId: loginResult.session.sessionId,
+      userId: userObjectId,
+      sessionId: sessionPayload.sessionId,
       redirectUri: transaction.redirectUri,
       scopes: transaction.scopes,
       transactionId: transaction.transactionId,
@@ -624,6 +697,9 @@ export class OAuthService {
     });
 
     // Mark transaction COMPLETED (replay attack prevention)
+    transaction.authorizationStatus = 'AUTHORIZED';
+    await transaction.save();
+
     await oauthTransactionService.markCompleted(transaction.transactionId);
 
     // Construct secure callback URL (ALE-BE-038)
@@ -633,8 +709,9 @@ export class OAuthService {
     });
 
     return {
-      session: loginResult.session,
-      user: loginResult.user,
+      consentRequired: false,
+      session: sessionPayload,
+      user: userPayload,
       transaction,
       code: rawCode,
       state: transaction.state,
@@ -643,10 +720,83 @@ export class OAuthService {
   }
 
   /**
-   * ALE-BE-038: Completes an authorized transaction and issues an authorization code with callback redirect URL.
+   * Grants consent for requested scopes, records OAuthConsent, and issues authorization code.
    */
-  async completeAuthorization(transactionId: string, ctx: RequestContext = {}) {
-    const transaction = await oauthTransactionService.getTransaction(transactionId);
+  async grantConsent(transactionId: string, ctx: RequestContext = {}) {
+    let transaction;
+    try {
+      transaction = await oauthTransactionService.getTransaction(transactionId);
+    } catch (err) {
+      // Check if this is a Hosted Login Session (Epic 28)
+      const hostedSession = await HostedLoginSession.findOne({
+        $or: [{ sessionId: transactionId }, { bootstrapToken: transactionId }],
+      });
+
+      if (!hostedSession) {
+        throw err;
+      }
+
+      if (hostedSession.status === 'COMPLETED') {
+        throw new ConflictError('Authorization transaction has already been completed');
+      }
+
+      if (!hostedSession.authenticatedUserId) {
+        throw new ValidationError('No authenticated user is associated with this transaction');
+      }
+
+      const app = await Application.findById(hostedSession.applicationId);
+      if (!app || app.status !== 'ACTIVE') {
+        throw new NotFoundError('Associated application not found or inactive');
+      }
+
+      const scopes = ['openid', 'profile', 'email'];
+
+      // Record user consent in database
+      await OAuthConsent.findOneAndUpdate(
+        {
+          userId: hostedSession.authenticatedUserId,
+          applicationId: hostedSession.applicationId,
+        },
+        {
+          userId: hostedSession.authenticatedUserId,
+          applicationId: hostedSession.applicationId,
+          organizationId: hostedSession.organizationId,
+          scopes,
+          consentedAt: new Date(),
+        },
+        { upsert: true, new: true },
+      );
+
+      // Generate authorization code
+      const { rawCode } = await authorizationCodeService.generateCode({
+        clientId: app.clientId,
+        applicationId: hostedSession.applicationId,
+        organizationId: hostedSession.organizationId,
+        userId: hostedSession.authenticatedUserId,
+        sessionId: hostedSession.sessionId,
+        redirectUri: hostedSession.redirectUri,
+        scopes,
+        codeChallenge: hostedSession.codeChallenge,
+        codeChallengeMethod: hostedSession.codeChallengeMethod,
+        ctx,
+      });
+
+      hostedSession.status = 'COMPLETED';
+      hostedSession.completedAt = new Date();
+      await hostedSession.save();
+
+      const destUrl = new URL(hostedSession.redirectUri);
+      destUrl.searchParams.set('code', rawCode);
+      if (hostedSession.state) {
+        destUrl.searchParams.set('state', hostedSession.state);
+      }
+
+      return {
+        code: rawCode,
+        state: hostedSession.state,
+        redirectUri: destUrl.toString(),
+      };
+    }
 
     if (transaction.authorizationStatus === 'COMPLETED') {
       throw new ConflictError('Authorization transaction has already been completed');
@@ -656,30 +806,36 @@ export class OAuthService {
       throw new ForbiddenError('Cannot complete cancelled authorization transaction');
     }
 
-    if (transaction.authorizationStatus !== 'AUTHORIZED') {
-      throw new ValidationError('Authorization transaction is not in an authorized state');
-    }
-
     if (!transaction.userId) {
       throw new ValidationError('No authenticated user is associated with this transaction');
     }
 
-    // Verify application redirect URI is still active
-    const isRegistered = await ApplicationRedirectUri.findOne({
-      applicationId: transaction.applicationId,
-      uri: transaction.redirectUri,
-    });
-
-    if (!isRegistered) {
-      throw new BadRequestError('The transaction redirect_uri is not registered for this application');
+    const app = await Application.findById(transaction.applicationId);
+    if (!app || app.status !== 'ACTIVE') {
+      throw new NotFoundError('Associated application not found or inactive');
     }
 
+    // Record user consent in database
+    await OAuthConsent.findOneAndUpdate(
+      {
+        userId: transaction.userId,
+        applicationId: transaction.applicationId,
+      },
+      {
+        userId: transaction.userId,
+        applicationId: transaction.applicationId,
+        organizationId: transaction.organizationId || app.organizationId,
+        scopes: transaction.scopes,
+        consentedAt: new Date(),
+      },
+      { upsert: true, new: true },
+    );
+
     // Generate authorization code
-    const app = await Application.findById(transaction.applicationId);
     const { rawCode } = await authorizationCodeService.generateCode({
       clientId: transaction.clientId,
       applicationId: transaction.applicationId,
-      organizationId: transaction.organizationId || app?.organizationId,
+      organizationId: app.organizationId,
       userId: transaction.userId,
       sessionId: `ses_${transaction.userId.toString()}`,
       redirectUri: transaction.redirectUri,
@@ -690,10 +846,11 @@ export class OAuthService {
       ctx,
     });
 
-    // Mark transaction COMPLETED
+    transaction.authorizationStatus = 'AUTHORIZED';
+    await transaction.save();
+
     await oauthTransactionService.markCompleted(transaction.transactionId);
 
-    // Build secure callback URL
     const callbackUrl = this.buildCallbackUrl(transaction.redirectUri, {
       code: rawCode,
       state: transaction.state,
@@ -707,13 +864,53 @@ export class OAuthService {
   }
 
   /**
+   * ALE-BE-038: Completes an authorized transaction and issues an authorization code with callback redirect URL.
+   */
+  async completeAuthorization(transactionId: string, ctx: RequestContext = {}) {
+    return this.grantConsent(transactionId, ctx);
+  }
+
+  /**
    * Cancels a hosted authorization transaction.
    */
   async cancelHostedTransaction(transactionId: string) {
     const transaction = await oauthTransactionService.cancelTransaction(transactionId);
+    const callbackUrl = this.buildCallbackUrl(transaction.redirectUri, {
+      error: 'access_denied',
+      error_description: 'User denied authorization',
+      state: transaction.state,
+    });
     return {
       transactionId: transaction.transactionId,
       status: transaction.authorizationStatus,
+      redirectUri: callbackUrl,
+    };
+  }
+
+  /**
+   * Retrieves safe public application info and branding by clientId.
+   */
+  async getPublicClientInfo(clientId: string) {
+    const app = await Application.findOne({ clientId: clientId.trim() });
+    if (!app || app.status === 'DEACTIVATED') {
+      throw new NotFoundError('Application with specified client_id not found', 'invalid_client');
+    }
+
+    const org = await Organization.findById(app.organizationId);
+
+    return {
+      application: {
+        id: app._id.toString(),
+        name: app.name,
+        slug: app.slug,
+        clientId: app.clientId,
+        description: app.description,
+        branding: app.branding,
+      },
+      organization: {
+        id: org?._id?.toString() || app.organizationId.toString(),
+        name: org?.name || 'Alethia Identity',
+      },
     };
   }
 }

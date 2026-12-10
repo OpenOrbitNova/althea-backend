@@ -98,3 +98,4 @@ export const HostedLoginSession = model<HostedLoginSessionDocument>(
   'HostedLoginSession',
   hostedLoginSessionSchema,
 );
+

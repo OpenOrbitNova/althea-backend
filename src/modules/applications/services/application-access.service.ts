@@ -1,6 +1,12 @@
 import crypto from 'crypto';
 import { Types } from 'mongoose';
-import { Application, ApplicationAccess, ApplicationAccessStatus, ApplicationAccessDocument } from '../models';
+import {
+  Application,
+  ApplicationAccess,
+  ApplicationUser,
+  ApplicationAccessStatus,
+  ApplicationAccessDocument,
+} from '../models';
 import { Organization, OrganizationMember } from '../../organizations/models';
 import { User } from '../../identity/models';
 import { ApplicationSession } from '../../sessions/models';
@@ -176,6 +182,49 @@ export class ApplicationAccessService {
     const limit = Math.min(100, Math.max(1, options.limit || 20));
     const skip = (page - 1) * limit;
 
+    const appUsersTotal = await ApplicationUser.countDocuments({ applicationId: appObjectId });
+    if (appUsersTotal > 0) {
+      const [appUserList, total] = await Promise.all([
+        ApplicationUser.find({ applicationId: appObjectId })
+          .skip(skip)
+          .limit(limit)
+          .sort({ createdAt: -1 }),
+        Promise.resolve(appUsersTotal),
+      ]);
+
+      return {
+        users: appUserList.map((item) => {
+          const displayName =
+            item.profile?.displayName ||
+            [item.profile?.firstName, item.profile?.lastName].filter(Boolean).join(' ') ||
+            item.email.split('@')[0];
+
+          return {
+            id: item._id.toString(),
+            userId: item._id.toString(),
+            email: item.email,
+            displayName,
+            status: item.status,
+            roles: item.roles,
+            authMethods: item.authMethods,
+            identities: item.identities,
+            metadata: item.metadata || {},
+            firstLoginAt: item.createdAt,
+            lastLoginAt: item.lastLoginAt || item.updatedAt || item.createdAt,
+            activeSessionCount: 0,
+            createdAt: item.createdAt,
+            updatedAt: item.updatedAt,
+          };
+        }),
+        pagination: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit) || 1,
+        },
+      };
+    }
+
     const [accessList, total] = await Promise.all([
       ApplicationAccess.find({ applicationId: appObjectId, status: 'ACTIVE' })
         .populate('userId', 'email username firstName lastName displayName avatarUrl status')
@@ -260,6 +309,32 @@ export class ApplicationAccessService {
     const appObjectId = new Types.ObjectId(applicationId);
     const userObjectId = new Types.ObjectId(userId);
 
+    const appUser = await ApplicationUser.findOne({
+      applicationId: appObjectId,
+      _id: userObjectId,
+    });
+
+    if (appUser) {
+      return {
+        id: appUser._id.toString(),
+        userId: appUser._id.toString(),
+        applicationId: appUser.applicationId.toString(),
+        organizationId: appUser.organizationId.toString(),
+        email: appUser.email,
+        displayName:
+          appUser.profile?.displayName ||
+          [appUser.profile?.firstName, appUser.profile?.lastName].filter(Boolean).join(' ') ||
+          appUser.email.split('@')[0],
+        status: appUser.status,
+        roles: appUser.roles,
+        authMethods: appUser.authMethods,
+        identities: appUser.identities,
+        metadata: appUser.metadata || {},
+        createdAt: appUser.createdAt,
+        updatedAt: appUser.updatedAt,
+      };
+    }
+
     const access = await ApplicationAccess.findOne({
       applicationId: appObjectId,
       userId: userObjectId,
@@ -293,6 +368,25 @@ export class ApplicationAccessService {
   ) {
     const appObjectId = new Types.ObjectId(applicationId);
     const userObjectId = new Types.ObjectId(userId);
+
+    const appUser = await ApplicationUser.findOne({
+      applicationId: appObjectId,
+      _id: userObjectId,
+    });
+
+    if (appUser) {
+      if (updates.status) {
+        appUser.status = updates.status as any;
+      }
+      if (updates.roles) {
+        appUser.roles = updates.roles;
+      }
+      if (updates.metadata) {
+        appUser.metadata = { ...appUser.metadata, ...updates.metadata };
+      }
+      await appUser.save();
+      return appUser;
+    }
 
     const access = await ApplicationAccess.findOne({
       applicationId: appObjectId,
@@ -345,6 +439,15 @@ export class ApplicationAccessService {
     const app = await Application.findById(appObjectId);
     if (!app || app.status !== 'ACTIVE') {
       return false;
+    }
+
+    const appUser = await ApplicationUser.findOne({
+      applicationId: app._id,
+      _id: userObjectId,
+      status: 'ACTIVE',
+    });
+    if (appUser) {
+      return true;
     }
 
     const org = await Organization.findById(app.organizationId);

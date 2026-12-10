@@ -75,7 +75,3 @@ export const ApplicationAccess = model<ApplicationAccessDocument>(
   applicationAccessSchema,
 );
 
-export const ApplicationUser = ApplicationAccess;
-export type ApplicationUserDocument = ApplicationAccessDocument;
-export type IApplicationUser = IApplicationAccess;
-

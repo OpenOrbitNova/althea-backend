@@ -152,6 +152,53 @@ describe('Epic 14: Token Services Unit Tests (ALE-BE-040 & ALE-BE-041)', () => {
         OAuthProtocolError,
       );
     });
+
+    it('should generate HS256 token keyed to clientSecret for local client verification', async () => {
+      const clientSecretA = 'sec_alethia_app_a_abcdef1234567890';
+      const mockUser = {
+        _id: userId,
+        email: 'alex@example.com',
+        displayName: 'Alex Developer',
+      };
+
+      const { accessToken } = await accessTokenService.generateAccessToken({
+        userId,
+        organizationId: orgId,
+        applicationId: appId,
+        clientId,
+        scopes: ['openid', 'profile', 'email'],
+        clientSecret: clientSecretA,
+        user: mockUser as any,
+      });
+
+      expect(accessToken).toBeDefined();
+
+      // Verify locally with clientSecretA
+      const verified = await accessTokenService.verifyAccessToken(accessToken, clientSecretA);
+      expect(verified.sub).toBe(userId.toString());
+      expect(verified.client_id).toBe(clientId);
+      expect((verified as any).email).toBe('alex@example.com');
+      expect((verified as any).name).toBe('Alex Developer');
+    });
+
+    it('Cross-App Isolation: should reject token signed with Secret A when verified with Secret B', async () => {
+      const clientSecretA = 'sec_alethia_app_a_abcdef1234567890';
+      const clientSecretB = 'sec_alethia_app_b_0987654321fedcba';
+
+      const { accessToken } = await accessTokenService.generateAccessToken({
+        userId,
+        organizationId: orgId,
+        applicationId: appId,
+        clientId,
+        scopes: ['openid', 'profile', 'email'],
+        clientSecret: clientSecretA,
+      });
+
+      // App B attempts to verify App A's token
+      await expect(accessTokenService.verifyAccessToken(accessToken, clientSecretB)).rejects.toThrow(
+        OAuthProtocolError,
+      );
+    });
   });
 
   describe('IdTokenService (ALE-BE-041)', () => {

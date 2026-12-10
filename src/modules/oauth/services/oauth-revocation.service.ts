@@ -47,7 +47,7 @@ export class OAuthRevocationService {
         logger.warn({ clientId }, '[OAuthRevocationService] Confidential client missing secret');
         throw new OAuthProtocolError('invalid_client', 'Client authentication failed (missing secret)', 401);
       }
-      const isMatch = await verifyPassword(params.client_secret, app.clientSecretHash);
+      const isMatch = await verifyPassword(app.clientSecretHash, params.client_secret);
       if (!isMatch) {
         logger.warn({ clientId }, '[OAuthRevocationService] Invalid client credentials');
         throw new OAuthProtocolError('invalid_client', 'Client authentication failed', 401);

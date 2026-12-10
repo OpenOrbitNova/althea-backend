@@ -1,3 +1,4 @@
+import { SignJWT, jwtVerify, decodeProtectedHeader } from 'jose';
 import { getConfig } from '../../../config';
 import { GenerateIdTokenParams } from '../types/token.types';
 import { OAuthProtocolError } from '../errors/oauth-protocol.error';
@@ -72,6 +73,18 @@ export class IdTokenService {
       if (params.user.avatarUrl) claims.picture = params.user.avatarUrl;
     }
 
+    if (params.clientSecret) {
+      const secretKey = new TextEncoder().encode(params.clientSecret);
+      return await new SignJWT(claims)
+        .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+        .setIssuedAt(now)
+        .setIssuer(this.getIssuer())
+        .setSubject(params.user._id.toString())
+        .setAudience(params.clientId)
+        .setExpirationTime(now + ttlSeconds)
+        .sign(secretKey);
+    }
+
     return await signingService.sign(claims, {
       typ: 'JWT',
       issuer: this.getIssuer(),
@@ -82,14 +95,41 @@ export class IdTokenService {
   }
 
   /**
-   * Validates and verifies an ID token JWT using asymmetric RS256 signature and JWKS.
+   * Validates and verifies an ID token JWT using HS256 (if clientSecret) or RS256 JWKS.
    */
   async verifyIdToken(
     token: string,
     expectedClientId?: string,
-    options?: { clockTolerance?: number },
+    options?: { clockTolerance?: number; clientSecret?: string },
   ): Promise<DecodedIdToken> {
     try {
+      const header = decodeProtectedHeader(token);
+
+      if (header.alg === 'HS256' && options?.clientSecret) {
+        const secretKey = new TextEncoder().encode(options.clientSecret);
+        const { payload } = await jwtVerify(token, secretKey, {
+          issuer: this.getIssuer(),
+          audience: expectedClientId,
+          clockTolerance: options?.clockTolerance,
+        });
+
+        return {
+          iss: payload.iss as string,
+          sub: payload.sub as string,
+          aud: payload.aud as string,
+          iat: payload.iat as number,
+          exp: payload.exp as number,
+          auth_time: payload.auth_time as number | undefined,
+          nonce: payload.nonce as string | undefined,
+          email: payload.email as string | undefined,
+          email_verified: payload.email_verified as boolean | undefined,
+          name: payload.name as string | undefined,
+          given_name: payload.given_name as string | undefined,
+          family_name: payload.family_name as string | undefined,
+          picture: payload.picture as string | undefined,
+        };
+      }
+
       const { payload } = await signingService.verify(token, {
         issuer: this.getIssuer(),
         audience: expectedClientId,

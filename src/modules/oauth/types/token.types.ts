@@ -38,12 +38,22 @@ export interface GenerateAccessTokenParams {
   applicationId: Types.ObjectId | string;
   organizationId: Types.ObjectId | string;
   scopes: string[];
+  clientSecret?: string;
+  user?: {
+    email?: string;
+    displayName?: string;
+    username?: string;
+    firstName?: string;
+    lastName?: string;
+    avatarUrl?: string;
+  };
   ttlSeconds?: number;
 }
 
 export interface GenerateIdTokenParams {
-  user: UserDocument;
+  user: UserDocument | any;
   clientId: string;
+  clientSecret?: string;
   nonce?: string;
   scopes: string[];
   authTime?: Date | number;

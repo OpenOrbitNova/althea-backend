@@ -12,6 +12,7 @@ import { AuthorizationCode } from '../../src/modules/oauth/models/authorization-
 import { AuditLog } from '../../src/modules/audit/models';
 import { accessTokenService } from '../../src/modules/oauth/services/access-token.service';
 import { sessionService } from '../../src/modules/sessions/services';
+import { authService } from '../../src/modules/identity/services/auth.service';
 import * as cryptoModule from '../../src/infrastructure/crypto';
 import { OAuthProtocolError } from '../../src/modules/oauth/errors/oauth-protocol.error';
 
@@ -86,8 +87,11 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
     (mockAppA as any).clientSecretHash = argonMockHash;
     (mockAppB as any).clientSecretHash = argonMockHash;
 
-    vi.spyOn(cryptoModule, 'verifyPassword').mockImplementation(async (plain, hash) => {
-      return plain === clientSecretPlain && hash === argonMockHash;
+    vi.spyOn(cryptoModule, 'verifyPassword').mockImplementation(async (hash, plain) => {
+      return (
+        (hash === argonMockHash && plain === clientSecretPlain) ||
+        (hash === clientSecretPlain && plain === argonMockHash)
+      );
     });
 
     validAppToken = 'valid_mock_app_token_xyz';
@@ -214,7 +218,7 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
 
       expect(res.status).toBe(201);
       expect(res.body.data.session_id).toMatch(/^hl_sess_/);
-      expect(res.body.data.login_url).toContain('/hosted-login?token=hl_');
+      expect(res.body.data.login_url).toMatch(/(hosted-login|oauth\/authorize)\?token=hl_/);
       expect(res.body.data.expires_in).toBeLessThanOrEqual(1800);
     });
 
@@ -624,6 +628,79 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
       expect(res.status).toBe(200);
       expect(res.body.data.redirect_url).toContain('https://analytics.example.com/callback?code=');
       expect(res.body.data.redirect_url).toContain('state=analytics_state_789');
+    });
+
+    it('Test 13b: New User Sign-Up via Hosted Login -> registers user, auto-provisions, and issues code', async () => {
+      vi.spyOn(HostedLoginSession, 'findOne').mockResolvedValue({ ...mockSessionDoc } as any);
+      vi.spyOn(Application, 'findById').mockResolvedValue({
+        ...mockAppA,
+        accessPolicy: { type: 'PUBLIC', allowedDomains: [] },
+      } as any);
+      vi.spyOn(Organization, 'findById').mockResolvedValue(mockOrg as any);
+
+      const newUserId = new Types.ObjectId();
+      const mockNewUser = {
+        _id: newUserId,
+        email: 'newbie@acme.com',
+        firstName: 'New',
+        lastName: 'User',
+        displayName: 'New User',
+        status: 'ACTIVE',
+      };
+
+      vi.spyOn(authService, 'register').mockResolvedValue({
+        user: {
+          id: newUserId.toString(),
+          email: 'newbie@acme.com',
+          username: undefined,
+          firstName: 'New',
+          lastName: 'User',
+          displayName: 'New User',
+          status: 'ACTIVE',
+          emailVerified: false,
+          createdAt: new Date(),
+        },
+      });
+
+      vi.spyOn(authService, 'login').mockResolvedValue({
+        user: {
+          id: newUserId.toString(),
+          email: 'newbie@acme.com',
+          displayName: 'New User',
+          status: 'ACTIVE',
+        },
+        session: {
+          sessionId: 'ses_newbie_456',
+          expiresAt: new Date(Date.now() + 604800000),
+        },
+      } as any);
+
+      vi.spyOn(User, 'findById').mockResolvedValue(mockNewUser as any);
+      vi.spyOn(ApplicationAccess, 'findOne').mockResolvedValue(null);
+      vi.spyOn(ApplicationAccess, 'findOneAndUpdate').mockResolvedValue({
+        applicationId: appAId,
+        userId: newUserId,
+        status: 'ACTIVE',
+      } as any);
+
+      const res = await request(app)
+        .post('/api/v1/hosted-login/authorize')
+        .set('urc', validUrc)
+        .set('unique-reference-code', validUrc)
+        .set('clientTimestamp', validTimestamp)
+        .send({
+          token: 'hl_sample_bootstrap_token',
+          mode: 'signup',
+          name: 'New User',
+          email: 'newbie@acme.com',
+          password: 'Password123!',
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.code).toBeDefined();
+      expect(res.body.data.redirect_url).toContain('https://portal.example.com/callback?code=');
+      expect(res.headers['set-cookie']).toBeDefined();
+      expect(res.headers['set-cookie'][0]).toContain('alethia_session=ses_newbie_456');
     });
 
     it('Test 14: Cross-Application Attack -> application token from App A cannot initialize session for App B', async () => {

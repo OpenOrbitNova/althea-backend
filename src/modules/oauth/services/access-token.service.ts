@@ -1,15 +1,21 @@
 import crypto from 'crypto';
+import { SignJWT, jwtVerify, decodeProtectedHeader, decodeJwt } from 'jose';
 import { getConfig } from '../../../config';
 import { GenerateAccessTokenParams } from '../types/token.types';
 import { OAuthProtocolError } from '../errors/oauth-protocol.error';
 import { signingService } from '../../signing/services/signing.service';
+import { Application } from '../../applications/models';
+import { decrypt } from '../../../infrastructure/crypto/encryption';
 
 export interface DecodedAccessToken {
   iss: string;
   sub: string;
   aud: string;
+  client_id?: string;
   tenant_id: string;
   scope: string;
+  email?: string;
+  name?: string;
   iat: number;
   exp: number;
   jti: string;
@@ -46,7 +52,10 @@ export class AccessTokenService {
   }
 
   /**
-   * ALE-BE-040 & ALE-BE-043: Generates an asymmetrically signed (RS256) JWT access token with kid.
+   * Generates a JWT access token.
+   * If clientSecret is provided, symmetrically signs using HS256 keyed to the application client secret,
+   * enabling the client application to directly decrypt/verify the token locally without calling remote services.
+   * Otherwise falls back to Alethia's asymmetric RS256 signature.
    * Default lifetime: 15 minutes (900 seconds).
    */
   async generateAccessToken(
@@ -54,21 +63,52 @@ export class AccessTokenService {
   ): Promise<{ accessToken: string; expiresIn: number }> {
     const ttlSeconds = params.ttlSeconds || 900; // 15 minutes default
     const jti = `tok_${crypto.randomBytes(16).toString('base64url')}`;
+    const now = Math.floor(Date.now() / 1000);
 
-    const accessToken = await signingService.sign(
-      {
-        tenant_id: params.organizationId.toString(),
-        scope: params.scopes.join(' '),
-        jti,
-      },
-      {
-        typ: 'at+jwt',
-        issuer: this.getIssuer(),
-        subject: params.userId.toString(),
-        audience: params.clientId,
-        expiresIn: ttlSeconds,
-      },
-    );
+    const displayName =
+      params.user?.displayName ||
+      params.user?.username ||
+      params.user?.email?.split('@')[0];
+
+    const payloadClaims: Record<string, unknown> = {
+      tenant_id: params.organizationId.toString(),
+      client_id: params.clientId,
+      scope: params.scopes.join(' '),
+      jti,
+    };
+
+    if (params.user?.email) {
+      payloadClaims.email = params.user.email;
+    }
+    if (displayName) {
+      payloadClaims.name = displayName;
+    }
+
+    let accessToken: string;
+
+    if (params.clientSecret) {
+      // Symmetrically sign with clientSecret (HS256) for local client verification
+      const secretKey = new TextEncoder().encode(params.clientSecret);
+      accessToken = await new SignJWT(payloadClaims)
+        .setProtectedHeader({ alg: 'HS256', typ: 'at+jwt' })
+        .setIssuedAt(now)
+        .setIssuer(this.getIssuer())
+        .setSubject(params.userId.toString())
+        .setAudience(params.clientId)
+        .setExpirationTime(now + ttlSeconds)
+        .sign(secretKey);
+    } else {
+      accessToken = await signingService.sign(
+        payloadClaims,
+        {
+          typ: 'at+jwt',
+          issuer: this.getIssuer(),
+          subject: params.userId.toString(),
+          audience: params.clientId,
+          expiresIn: ttlSeconds,
+        },
+      );
+    }
 
     return {
       accessToken,
@@ -77,10 +117,52 @@ export class AccessTokenService {
   }
 
   /**
-   * Validates and verifies an access token JWT using asymmetric RS256 signature.
+   * Validates and verifies an access token JWT.
+   * Automatically inspects the algorithm header (HS256 vs RS256) and verifies accordingly.
    */
-  async verifyAccessToken(token: string): Promise<DecodedAccessToken> {
+  async verifyAccessToken(token: string, clientSecret?: string): Promise<DecodedAccessToken> {
     try {
+      const header = decodeProtectedHeader(token);
+
+      if (header.alg === 'HS256') {
+        let secret = clientSecret;
+        if (!secret) {
+          // Resolve clientSecret from application model if not explicitly passed
+          const unverified = decodeJwt(token);
+          const clientId = (unverified.aud as string) || (unverified.client_id as string);
+          if (clientId) {
+            const app = await Application.findOne({ clientId });
+            if (app?.encryptedClientSecret) {
+              secret = decrypt(app.encryptedClientSecret);
+            }
+          }
+        }
+
+        if (!secret) {
+          throw new OAuthProtocolError('invalid_grant', 'Client secret required to verify HS256 token');
+        }
+
+        const secretKey = new TextEncoder().encode(secret);
+        const { payload } = await jwtVerify(token, secretKey, {
+          issuer: this.getIssuer(),
+        });
+
+        return {
+          iss: payload.iss as string,
+          sub: payload.sub as string,
+          aud: payload.aud as string,
+          client_id: (payload.client_id as string) || (payload.aud as string),
+          tenant_id: payload.tenant_id as string,
+          scope: payload.scope as string,
+          email: payload.email as string | undefined,
+          name: payload.name as string | undefined,
+          iat: payload.iat as number,
+          exp: payload.exp as number,
+          jti: payload.jti as string,
+        };
+      }
+
+      // RS256 verification
       const { payload } = await signingService.verify(token, {
         issuer: this.getIssuer(),
         allowedAlgorithms: ['RS256'],
@@ -92,6 +174,8 @@ export class AccessTokenService {
         aud: payload.aud as string,
         tenant_id: payload.tenant_id as string,
         scope: payload.scope as string,
+        email: payload.email as string | undefined,
+        name: payload.name as string | undefined,
         iat: payload.iat as number,
         exp: payload.exp as number,
         jti: payload.jti as string,
