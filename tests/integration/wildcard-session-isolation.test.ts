@@ -191,10 +191,9 @@ describe('Wildcard Epic: Alethia Login vs Application Login Regression (WILD-022
 
     expect(response.status).toBe(200);
     expect(response.body.status).toBe('success');
-    expect(response.body.data.authenticated).toBe(true);
-    expect(response.body.data.code).toBeDefined();
-    expect(response.body.data.code).toMatch(/^ac_/);
-    expect(response.body.data.redirectUri).toContain('code=ac_');
-    expect(response.body.data.redirectUri).toContain('state=client_state_sso');
+    // Alethia dashboard session does NOT auto-authenticate into OAuth applications
+    expect(response.body.data.authenticated).toBe(false);
+    expect(response.body.data.code).toBeUndefined();
+    expect(response.body.data.hostedAuthUrl).toContain('transaction_id=');
   });
 });

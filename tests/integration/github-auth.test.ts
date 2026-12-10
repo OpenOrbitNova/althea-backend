@@ -272,10 +272,8 @@ describe('Epic 11: GitHub Authentication Flow (ALE-BE-034)', () => {
       expect(response.body.data.user.email).toBe('developer@example.com');
       expect(response.body.data.redirectUri).toBe('https://app.example.com/oauth/callback');
 
-      // Verify cookie
-      const cookies = response.headers['set-cookie'];
-      expect(cookies).toBeDefined();
-      expect(cookies[0]).toContain('alethia_session=ses_github_session_12345');
+      // SSO cookie is omitted to ensure application session isolation
+      expect(response.headers['set-cookie']).toBeUndefined();
 
       // Verify state was consumed
       expect(mockTx.consumed).toBe(true);

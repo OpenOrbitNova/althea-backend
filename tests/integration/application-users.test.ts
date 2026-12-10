@@ -5,7 +5,11 @@ import mongoose, { Types } from 'mongoose';
 import { createApp } from '../../src/server';
 import { Session } from '../../src/modules/sessions/models';
 import { User } from '../../src/modules/identity/models';
-import { Application, ApplicationAccess } from '../../src/modules/applications/models';
+import {
+  Application,
+  ApplicationAccess,
+  ApplicationUser,
+} from '../../src/modules/applications/models';
 import { ApplicationSession } from '../../src/modules/sessions/models';
 import { Organization, OrganizationMember } from '../../src/modules/organizations/models';
 
@@ -58,6 +62,7 @@ describe('Epic 23: Application User Discovery Integration Tests (ALE-BE-062)', (
     vi.spyOn(Session, 'findOne').mockResolvedValue(mockAdminSession as any);
     vi.spyOn(User, 'findById').mockResolvedValue(mockAdminUser as any);
     vi.spyOn(ApplicationSession, 'aggregate').mockResolvedValue([] as any);
+    vi.spyOn(ApplicationUser, 'countDocuments').mockResolvedValue(0);
   });
 
   it('should reject unauthenticated caller with 401', async () => {

@@ -266,10 +266,8 @@ describe('Epic 10: Google Authentication Flow (ALE-BE-032 & ALE-BE-033)', () => 
       // State is marked consumed
       expect(mockTx.consumed).toBe(true);
 
-      // Session cookie is set
-      const cookies = response.headers['set-cookie'];
-      expect(cookies).toBeDefined();
-      expect(cookies.some((c: string) => c.includes('alethia_session='))).toBe(true);
+      // SSO cookie is omitted to ensure application session isolation
+      expect(response.headers['set-cookie']).toBeUndefined();
 
       // Audit log emitted
       expect(auditSpy).toHaveBeenCalledWith(

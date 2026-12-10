@@ -3,7 +3,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import mongoose, { Types } from 'mongoose';
 import { app } from '../../src/server';
-import { Application, ApplicationRedirectUri, ApplicationAccess } from '../../src/modules/applications/models';
+import {
+  Application,
+  ApplicationRedirectUri,
+  ApplicationAccess,
+  ApplicationUser,
+} from '../../src/modules/applications/models';
 import { Organization, OrganizationMember } from '../../src/modules/organizations/models';
 import { User } from '../../src/modules/identity/models';
 import { ApplicationInvitation } from '../../src/modules/applications/models/application-invitation.model';
@@ -80,6 +85,7 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
     vi.spyOn(mongoose.connection, 'readyState', 'get').mockReturnValue(1 as unknown as 0);
     vi.spyOn(AuditLog, 'create').mockResolvedValue({} as any);
     vi.spyOn(AuthorizationCode, 'create').mockResolvedValue({} as any);
+    vi.spyOn(ApplicationUser, 'findById').mockResolvedValue(null);
     vi.spyOn(sessionService, 'validateSession').mockResolvedValue({
       user: mockUser as any,
       session: { sessionId: 'ses_active_123', userId } as any,
@@ -316,9 +322,9 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
       vi.spyOn(Application, 'findById').mockResolvedValue(mockAppA as any);
       vi.spyOn(Organization, 'findById').mockResolvedValue(mockOrg as any);
       vi.spyOn(User, 'findById').mockResolvedValue(mockUser as any);
-      vi.spyOn(sessionService, 'validateSession').mockResolvedValue({
-        user: mockUser,
-        session: { sessionId: 'ses_active_123' },
+      vi.spyOn(authService, 'login').mockResolvedValue({
+        user: { id: userId.toString(), email: mockUser.email },
+        session: { sessionId: 'ses_active_123', expiresAt: new Date(Date.now() + 86400000) },
       } as any);
 
       // Existing active ApplicationAccess
@@ -331,12 +337,13 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
 
       const res = await request(app)
         .post('/api/v1/hosted-login/authorize')
-        .set('Cookie', 'alethia_session=ses_active_123')
         .set('urc', validUrc)
         .set('unique-reference-code', validUrc)
         .set('clientTimestamp', validTimestamp)
         .send({
           token: 'hl_sample_bootstrap_token',
+          email: mockUser.email,
+          password: 'Password123!',
         });
 
       expect(res.status).toBe(200);
@@ -353,9 +360,9 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
       } as any);
       vi.spyOn(Organization, 'findById').mockResolvedValue(mockOrg as any);
       vi.spyOn(User, 'findById').mockResolvedValue(mockUser as any);
-      vi.spyOn(sessionService, 'validateSession').mockResolvedValue({
-        user: mockUser,
-        session: { sessionId: 'ses_active_123' },
+      vi.spyOn(authService, 'login').mockResolvedValue({
+        user: { id: userId.toString(), email: mockUser.email },
+        session: { sessionId: 'ses_active_123', expiresAt: new Date(Date.now() + 86400000) },
       } as any);
 
       // Not registered yet
@@ -368,12 +375,13 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
 
       const res = await request(app)
         .post('/api/v1/hosted-login/authorize')
-        .set('Cookie', 'alethia_session=ses_active_123')
         .set('urc', validUrc)
         .set('unique-reference-code', validUrc)
         .set('clientTimestamp', validTimestamp)
         .send({
           token: 'hl_sample_bootstrap_token',
+          email: mockUser.email,
+          password: 'Password123!',
         });
 
       expect(res.status).toBe(200);
@@ -390,21 +398,22 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
       } as any);
       vi.spyOn(Organization, 'findById').mockResolvedValue(mockOrg as any);
       vi.spyOn(User, 'findById').mockResolvedValue(mockUser as any);
-      vi.spyOn(sessionService, 'validateSession').mockResolvedValue({
-        user: mockUser,
-        session: { sessionId: 'ses_active_123' },
+      vi.spyOn(authService, 'login').mockResolvedValue({
+        user: { id: userId.toString(), email: mockUser.email },
+        session: { sessionId: 'ses_active_123', expiresAt: new Date(Date.now() + 86400000) },
       } as any);
       vi.spyOn(ApplicationAccess, 'findOne').mockResolvedValue(null);
       vi.spyOn(ApplicationInvitation, 'findOne').mockResolvedValue(null); // No invite
 
       const res = await request(app)
         .post('/api/v1/hosted-login/authorize')
-        .set('Cookie', 'alethia_session=ses_active_123')
         .set('urc', validUrc)
         .set('unique-reference-code', validUrc)
         .set('clientTimestamp', validTimestamp)
         .send({
           token: 'hl_sample_bootstrap_token',
+          email: mockUser.email,
+          password: 'Password123!',
         });
 
       expect(res.status).toBe(403);
@@ -420,9 +429,9 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
       } as any);
       vi.spyOn(Organization, 'findById').mockResolvedValue(mockOrg as any);
       vi.spyOn(User, 'findById').mockResolvedValue(mockUser as any);
-      vi.spyOn(sessionService, 'validateSession').mockResolvedValue({
-        user: mockUser,
-        session: { sessionId: 'ses_active_123' },
+      vi.spyOn(authService, 'login').mockResolvedValue({
+        user: { id: userId.toString(), email: mockUser.email },
+        session: { sessionId: 'ses_active_123', expiresAt: new Date(Date.now() + 86400000) },
       } as any);
       vi.spyOn(ApplicationAccess, 'findOne').mockResolvedValue(null);
 
@@ -443,12 +452,13 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
 
       const res = await request(app)
         .post('/api/v1/hosted-login/authorize')
-        .set('Cookie', 'alethia_session=ses_active_123')
         .set('urc', validUrc)
         .set('unique-reference-code', validUrc)
         .set('clientTimestamp', validTimestamp)
         .send({
           token: 'hl_sample_bootstrap_token',
+          email: mockUser.email,
+          password: 'Password123!',
         });
 
       expect(res.status).toBe(200);
@@ -464,9 +474,9 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
       } as any);
       vi.spyOn(Organization, 'findById').mockResolvedValue(mockOrg as any);
       vi.spyOn(User, 'findById').mockResolvedValue(mockUser as any); // email: faizan@abc.com
-      vi.spyOn(sessionService, 'validateSession').mockResolvedValue({
-        user: mockUser,
-        session: { sessionId: 'ses_active_123' },
+      vi.spyOn(authService, 'login').mockResolvedValue({
+        user: { id: userId.toString(), email: mockUser.email },
+        session: { sessionId: 'ses_active_123', expiresAt: new Date(Date.now() + 86400000) },
       } as any);
       vi.spyOn(ApplicationAccess, 'findOne').mockResolvedValue(null);
       vi.spyOn(ApplicationAccess, 'findOneAndUpdate').mockResolvedValue({
@@ -477,12 +487,13 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
 
       const res = await request(app)
         .post('/api/v1/hosted-login/authorize')
-        .set('Cookie', 'alethia_session=ses_active_123')
         .set('urc', validUrc)
         .set('unique-reference-code', validUrc)
         .set('clientTimestamp', validTimestamp)
         .send({
           token: 'hl_sample_bootstrap_token',
+          email: mockUser.email,
+          password: 'Password123!',
         });
 
       expect(res.status).toBe(200);
@@ -500,20 +511,21 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
         ...mockUser,
         email: 'user@gmail.com',
       } as any);
-      vi.spyOn(sessionService, 'validateSession').mockResolvedValue({
-        user: { ...mockUser, email: 'user@gmail.com' },
-        session: { sessionId: 'ses_active_123' },
+      vi.spyOn(authService, 'login').mockResolvedValue({
+        user: { id: userId.toString(), email: 'user@gmail.com' },
+        session: { sessionId: 'ses_active_123', expiresAt: new Date(Date.now() + 86400000) },
       } as any);
       vi.spyOn(ApplicationAccess, 'findOne').mockResolvedValue(null);
 
       const res = await request(app)
         .post('/api/v1/hosted-login/authorize')
-        .set('Cookie', 'alethia_session=ses_active_123')
         .set('urc', validUrc)
         .set('unique-reference-code', validUrc)
         .set('clientTimestamp', validTimestamp)
         .send({
           token: 'hl_sample_bootstrap_token',
+          email: 'user@gmail.com',
+          password: 'Password123!',
         });
 
       expect(res.status).toBe(403);
@@ -526,9 +538,9 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
       vi.spyOn(Application, 'findById').mockResolvedValue(mockAppA as any);
       vi.spyOn(Organization, 'findById').mockResolvedValue(mockOrg as any);
       vi.spyOn(User, 'findById').mockResolvedValue(mockUser as any);
-      vi.spyOn(sessionService, 'validateSession').mockResolvedValue({
-        user: mockUser,
-        session: { sessionId: 'ses_active_123' },
+      vi.spyOn(authService, 'login').mockResolvedValue({
+        user: { id: userId.toString(), email: mockUser.email },
+        session: { sessionId: 'ses_active_123', expiresAt: new Date(Date.now() + 86400000) },
       } as any);
 
       // Application membership is SUSPENDED
@@ -540,12 +552,13 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
 
       const res = await request(app)
         .post('/api/v1/hosted-login/authorize')
-        .set('Cookie', 'alethia_session=ses_active_123')
         .set('urc', validUrc)
         .set('unique-reference-code', validUrc)
         .set('clientTimestamp', validTimestamp)
         .send({
           token: 'hl_sample_bootstrap_token',
+          email: mockUser.email,
+          password: 'Password123!',
         });
 
       expect(res.status).toBe(403);
@@ -558,9 +571,9 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
       vi.spyOn(Application, 'findById').mockResolvedValue(mockAppA as any);
       vi.spyOn(Organization, 'findById').mockResolvedValue(mockOrg as any);
       vi.spyOn(User, 'findById').mockResolvedValue(mockUser as any);
-      vi.spyOn(sessionService, 'validateSession').mockResolvedValue({
-        user: mockUser,
-        session: { sessionId: 'ses_active_123' },
+      vi.spyOn(authService, 'login').mockResolvedValue({
+        user: { id: userId.toString(), email: mockUser.email },
+        session: { sessionId: 'ses_active_123', expiresAt: new Date(Date.now() + 86400000) },
       } as any);
 
       // Application membership is REVOKED
@@ -572,12 +585,13 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
 
       const res = await request(app)
         .post('/api/v1/hosted-login/authorize')
-        .set('Cookie', 'alethia_session=ses_active_123')
         .set('urc', validUrc)
         .set('unique-reference-code', validUrc)
         .set('clientTimestamp', validTimestamp)
         .send({
           token: 'hl_sample_bootstrap_token',
+          email: mockUser.email,
+          password: 'Password123!',
         });
 
       expect(res.status).toBe(403);
@@ -585,13 +599,7 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
       expect(errMsg3).toContain('has been revoked');
     });
 
-    it('Test 18: SSO Across Multiple Applications -> Alethia session established in App A is seamlessly reused in App B without credential prompt', async () => {
-      // User is logged into Alethia with active session
-      vi.spyOn(sessionService, 'validateSession').mockResolvedValue({
-        user: mockUser,
-        session: { sessionId: 'ses_active_sso_shared' },
-      } as any);
-
+    it('Test 18: Session Isolation Across Multiple Applications -> cookie alone is rejected (401) and explicit credentials authenticate App B', async () => {
       // Hosted login session for Application B
       const sessionBDoc = {
         sessionId: 'hl_sess_app_b',
@@ -615,7 +623,8 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
         status: 'ACTIVE',
       } as any);
 
-      const res = await request(app)
+      // 1. Cookie without explicit credentials must be rejected (SSO removed for isolation)
+      const ssoAttempt = await request(app)
         .post('/api/v1/hosted-login/authorize')
         .set('Cookie', 'alethia_session=ses_active_sso_shared')
         .set('urc', validUrc)
@@ -623,6 +632,25 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
         .set('clientTimestamp', validTimestamp)
         .send({
           token: 'hl_bootstrap_token_for_app_b',
+        });
+
+      expect(ssoAttempt.status).toBe(401);
+
+      // 2. Explicit credentials succeed for App B
+      vi.spyOn(authService, 'login').mockResolvedValue({
+        user: { id: userId.toString(), email: mockUser.email },
+        session: { sessionId: 'ses_app_b_123', expiresAt: new Date(Date.now() + 86400000) },
+      } as any);
+
+      const res = await request(app)
+        .post('/api/v1/hosted-login/authorize')
+        .set('urc', validUrc)
+        .set('unique-reference-code', validUrc)
+        .set('clientTimestamp', validTimestamp)
+        .send({
+          token: 'hl_bootstrap_token_for_app_b',
+          email: mockUser.email,
+          password: 'Password123!',
         });
 
       expect(res.status).toBe(200);
@@ -699,8 +727,7 @@ describe('Epic 28: Application Authentication, Hosted Login, SSO & User Onboardi
       expect(res.status).toBe(200);
       expect(res.body.data.code).toBeDefined();
       expect(res.body.data.redirect_url).toContain('https://portal.example.com/callback?code=');
-      expect(res.headers['set-cookie']).toBeDefined();
-      expect(res.headers['set-cookie'][0]).toContain('alethia_session=ses_newbie_456');
+      expect(res.headers['set-cookie']).toBeUndefined();
     });
 
     it('Test 14: Cross-Application Attack -> application token from App A cannot initialize session for App B', async () => {

@@ -1,7 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import mongoose, { Types } from 'mongoose';
-import { ApplicationAccess } from '../../src/modules/applications/models';
+import {
+  ApplicationAccess,
+  ApplicationUser,
+} from '../../src/modules/applications/models';
 import { applicationAccessService } from '../../src/modules/applications/services/application-access.service';
 import { tokenService } from '../../src/modules/tokens/services/token.service';
 import { authorizationCodeService } from '../../src/modules/oauth/services/authorization-code.service';
@@ -21,6 +24,7 @@ describe('Wildcard Epic: Cross-Tenant & Cross-Application Isolation (WILD-023)',
     vi.restoreAllMocks();
     vi.spyOn(mongoose.connection, 'readyState', 'get').mockReturnValue(1 as unknown as 0);
     vi.spyOn(AuditLog, 'create').mockResolvedValue({} as any);
+    vi.spyOn(ApplicationUser, 'findOne').mockResolvedValue(null);
   });
 
   /**

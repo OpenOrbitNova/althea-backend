@@ -3,12 +3,18 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import mongoose, { Types } from 'mongoose';
 import { createApp } from '../../src/server';
-import { Application, ApplicationRedirectUri, ApplicationAccess } from '../../src/modules/applications/models';
+import {
+  Application,
+  ApplicationRedirectUri,
+  ApplicationAccess,
+  ApplicationUser,
+} from '../../src/modules/applications/models';
 import { Organization, OrganizationMember } from '../../src/modules/organizations/models';
 import { User } from '../../src/modules/identity/models';
 import { Session } from '../../src/modules/sessions/models';
 import { PasswordCredential } from '../../src/modules/identity/models/password-credential.model';
-import { OAuthTransaction, AuthorizationCode } from '../../src/modules/oauth/models';
+import { OAuthTransaction, OAuthConsent, AuthorizationCode } from '../../src/modules/oauth/models';
+import { hashPassword } from '../../src/infrastructure/crypto';
 import { AuditLog } from '../../src/modules/audit/models';
 import { ApplicationProviderConfiguration } from '../../src/modules/providers/models';
 
@@ -243,8 +249,9 @@ describe('Epic 12: OAuth Authorization Endpoint & Hosted Flow (ALE-BE-036)', () 
         .set('Accept', 'application/json');
 
       expect(response.status).toBe(200);
-      expect(response.body.data.authenticated).toBe(true);
-      expect(response.body.data.user.email).toBe('user@example.com');
+      // SSO is intentionally removed: even with x-session-id, hosted UI auth is required
+      expect(response.body.data.authenticated).toBe(false);
+      expect(response.body.data.hostedAuthUrl).toContain('transaction_id=');
     });
   });
 
@@ -293,28 +300,23 @@ describe('Epic 12: OAuth Authorization Endpoint & Hosted Flow (ALE-BE-036)', () 
       vi.spyOn(OAuthTransaction, 'findOne').mockResolvedValue(mockTx as any);
       vi.spyOn(Application, 'findById').mockResolvedValue(mockApp() as any);
 
-      const mockUserDoc = {
+      const passwordHash = await hashPassword('CorrectPassword123!');
+      vi.spyOn(ApplicationUser, 'findOne').mockResolvedValue({
         _id: userId,
+        applicationId: appId,
+        organizationId: orgId,
         email: 'shopper@example.com',
-        username: 'shopper',
+        passwordHash,
+        authMethods: ['PASSWORD'],
+        profile: { displayName: 'shopper' },
         status: 'ACTIVE',
-        createdAt: new Date(),
-      };
-      vi.spyOn(User, 'findOne').mockResolvedValue(mockUserDoc as any);
+        save: vi.fn().mockResolvedValue(true),
+      } as any);
 
-      const mockCredential = {
+      vi.spyOn(OAuthConsent, 'findOne').mockResolvedValue({
         userId,
-        isLocked: vi.fn().mockReturnValue(false),
-        verify: vi.fn().mockResolvedValue(true),
-        resetFailedAttempts: vi.fn().mockResolvedValue(true),
-      };
-      vi.spyOn(PasswordCredential, 'findOne').mockResolvedValue(mockCredential as any);
-
-      vi.spyOn(Session, 'create').mockResolvedValue({
-        sessionId: 'ses_shopper_123',
-        userId,
-        status: 'ACTIVE',
-        expiresAt: new Date(Date.now() + 86400000),
+        applicationId: appId,
+        scopes: ['openid', 'profile', 'email'],
       } as any);
 
       const response = await request(app)
@@ -329,7 +331,7 @@ describe('Epic 12: OAuth Authorization Endpoint & Hosted Flow (ALE-BE-036)', () 
 
       expect(response.status).toBe(200);
       expect(response.body.status).toBe('success');
-      expect(response.body.data.session.sessionId).toBe('ses_shopper_123');
+      expect(response.body.data.session.sessionId).toBe(`ses_app_${userId.toString()}`);
       expect(response.body.data.redirectUri).toContain(registeredUri);
 
       // Verify transaction was authorized/completed
@@ -340,6 +342,8 @@ describe('Epic 12: OAuth Authorization Endpoint & Hosted Flow (ALE-BE-036)', () 
     it('POST /api/v1/oauth/transactions/:transactionId/cancel should cancel authorization', async () => {
       const mockTx = {
         transactionId: 'tx_cancel_123',
+        redirectUri: registeredUri,
+        state: 'cancel_state_123',
         authorizationStatus: 'PENDING',
         expiresAt: new Date(Date.now() + 600000),
         save: vi.fn().mockResolvedValue(true),
