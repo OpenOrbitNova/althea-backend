@@ -20,8 +20,15 @@ describe('GET /health', () => {
     expect(response.headers['unique-reference-code']).toBe(validUrc);
   });
 
-  it('should return 400 when compulsory headers are missing', async () => {
+  it('should return 200 and { status: "ok" } without compulsory headers for container healthchecks', async () => {
     const response = await request(app).get('/health');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ status: 'ok' });
+  });
+
+  it('should return 400 when compulsory headers are missing on protected routes', async () => {
+    const response = await request(app).get('/api/docs/openapi.json');
 
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('INVALID_REQUEST');
@@ -32,7 +39,7 @@ describe('GET /health', () => {
 
   it('should return 400 when unique-reference-code does not match urc', async () => {
     const response = await request(app)
-      .get('/health')
+      .get('/api/docs/openapi.json')
       .set('urc', validUrc)
       .set('unique-reference-code', 'a725eb7a-36b1-4c19-913a-a53dbeee1970')
       .set('clientTimestamp', validTimestamp);
