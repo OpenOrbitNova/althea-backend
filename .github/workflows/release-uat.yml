@@ -107,7 +107,7 @@ jobs:
           fi
 
           http_status=$(curl --silent --show-error --output /tmp/coolify_response.txt --write-out "%{http_code}" \
-            --request GET \
+            --request POST \
             --url "$COOLIFY_WEBHOOK_URL" \
             --header "Authorization: Bearer $COOLIFY_API_TOKEN" \
             --header "Content-Type: application/json")
